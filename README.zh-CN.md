@@ -42,7 +42,7 @@ var builder = new RuntimeBuilder();
 ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
 
 int total = 0;
-score.Add("score.add", value => total += value);
+score.Add("score.add", (in int value) => total += value);
 score.CompleteWith(() => total);
 
 RuntimeBuild build = builder.Build();
@@ -57,7 +57,7 @@ try
     {
         Console.WriteLine(completed.Output);
     }
-    else if (outcome.TryGetFault(out RuntimeFault fault))
+    else if (outcome.TryGetFault(out RuntimeFault? fault))
     {
         Console.Error.WriteLine(fault.Exception);
     }
@@ -68,8 +68,9 @@ finally
 }
 ```
 
-宿主调用 `TryRun`，Flos 不会安装或驱动主循环。调度节点必须同步完成。异步工作可以在调度外
-执行，完成后将结果写入 `BoundedInbox<T>`，由后续调用读取。
+宿主调用 `TryRun`，Flos 不会安装或驱动主循环。调度节点使用 `ScheduleStep<TInput>`；其只读
+`in` 参数使 C# 编译器直接拒绝异步实现。长时间工作由 `ModuleOperations` 或宿主设施承载，完成后
+可将不可变结果写入 `BoundedInbox<T>`，由后续调用读取。
 
 ## 文档
 

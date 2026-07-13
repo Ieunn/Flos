@@ -46,13 +46,15 @@ public enum RuntimeState : byte
 /// Transfers ownership of resources created by one Module Start hook.
 /// </summary>
 /// <remarks>
-/// Ownership registration is valid through the Start hook's terminal completion. A
-/// retained context rejects any later registration synchronously.
+/// The Context belongs to the structured execution of its Start hook. Ownership calls admitted
+/// before the hook's terminal seal transfer immediately. Retained or concurrently racing use has
+/// no supported lifetime; retain <see cref="Operations"/> for work started after startup.
 /// </remarks>
 public sealed class ModuleStartContext
 {
     private readonly GameRuntime _runtime;
     private readonly CompiledModule _module;
+    private readonly ModuleOperations _operations;
     private Task? _hookCompletion;
     private bool _isSealed;
 
@@ -60,6 +62,7 @@ public sealed class ModuleStartContext
     {
         _runtime = runtime;
         _module = module;
+        _operations = module.Operations!;
     }
 
     /// <summary>
@@ -68,7 +71,7 @@ public sealed class ModuleStartContext
     /// <remarks>
     /// The operation set may be retained after this ownership Context becomes terminal.
     /// </remarks>
-    public ModuleOperations Operations => _module.Operations;
+    public ModuleOperations Operations => _operations;
 
     /// <summary>Transfers a created reference for synchronous LIFO release.</summary>
     /// <typeparam name="T">A reference type with an explicit synchronous disposal path.</typeparam>
@@ -171,15 +174,24 @@ internal sealed class CompiledModule
         Resources = new List<OwnedResource>(resources);
     }
 
-    internal ModuleStartHook? StartHook { get; }
+    internal ModuleStartHook? StartHook { get; private set; }
 
-    internal ModuleStopHook? StopHook { get; }
+    internal ModuleStopHook? StopHook { get; private set; }
 
     internal List<OwnedResource> Resources { get; }
 
-    internal ModuleOperations Operations { get; set; } = null!;
+    internal ModuleOperations? Operations { get; set; }
 
     internal bool IsStarted { get; set; }
+
+    internal void ReleaseTerminalReferencesUnderLock()
+    {
+        StartHook = null;
+        StopHook = null;
+        Resources.Clear();
+        Operations?.ReleaseTerminalReferencesUnderLock();
+        Operations = null;
+    }
 }
 
 internal sealed class OwnedResource
@@ -191,7 +203,7 @@ internal sealed class OwnedResource
         IsPrebuilt = isPrebuilt;
     }
 
-    internal object Value { get; }
+    internal object? Value { get; set; }
 
     internal bool IsAsync { get; }
 

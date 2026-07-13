@@ -1,4 +1,4 @@
-# Flos.Core 0.1 approved public API. The declarations below are compared with assembly metadata.
+# Flos.Core 0.1 reviewed public API manifest.
 type Flos.BoundedInbox<T> sealed class implements System.IDisposable
   constructor Flos.BoundedInbox<T>(System.Int32 capacity)
   method System.Boolean Close()
@@ -11,6 +11,19 @@ type Flos.BuildError sealed class
   property System.String Code { get; }
   property System.Collections.Generic.IReadOnlyList<System.String> CyclePath { get; }
   property System.Collections.Generic.IReadOnlyList<System.String> RelatedIds { get; }
+type Flos.BuildErrorCodes static class
+  static field literal System.String ConflictingNodeModuleAssociation = "conflicting-node-module-association"
+  static field literal System.String CrossScheduleNodeToken = "cross-schedule-node-token"
+  static field literal System.String DuplicateCompletion = "duplicate-completion"
+  static field literal System.String DuplicateModuleId = "duplicate-module-id"
+  static field literal System.String DuplicateNodeId = "duplicate-node-id"
+  static field literal System.String DuplicateOwnership = "duplicate-ownership"
+  static field literal System.String DuplicateScheduleId = "duplicate-schedule-id"
+  static field literal System.String InvalidModuleToken = "invalid-module-token"
+  static field literal System.String InvalidNodeToken = "invalid-node-token"
+  static field literal System.String MissingCompletion = "missing-completion"
+  static field literal System.String ModuleCycle = "module-cycle"
+  static field literal System.String ScheduleCycle = "schedule-cycle"
 type Flos.BuildException sealed class : System.Exception
   property System.Collections.Generic.IReadOnlyList<Flos.BuildError> Errors { get; }
 type Flos.CompletedRun<TOutput> readonly struct
@@ -42,6 +55,7 @@ type Flos.FixedStepAccumulator sealed class
 type Flos.GameRuntime sealed class implements System.IAsyncDisposable
   method System.Threading.Tasks.ValueTask DisposeAsync()
   method Flos.RuntimeDiagnostics GetDiagnostics()
+  method System.Void RequestStop()
   method System.Threading.Tasks.Task StartAsync(System.Threading.CancellationToken startupCancellation)
   method System.Threading.Tasks.Task StopAsync()
   property Flos.RuntimePlan Plan { get; }
@@ -51,8 +65,13 @@ type Flos.INodeProbe interface
   method System.Void OnNodeBoundary(in Flos.NodeBoundary boundary)
 type Flos.InboxBatch<T> ref struct
   method System.Void Dispose()
+  method System.Void Read(Flos.InboxBatchReader<T> reader)
   property System.Int32 Count { get; }
-  property System.ReadOnlySpan<T> Items { get; }
+type Flos.InboxBatchReader<T> sealed class : System.MulticastDelegate
+  constructor Flos.InboxBatchReader<T>(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(System.ReadOnlySpan<T> items, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(System.IAsyncResult result)
+  method System.Void Invoke(System.ReadOnlySpan<T> items)
 type Flos.InboxWriteResult enum : System.Byte
   field Flos.InboxWriteResult Accepted = 0
   field Flos.InboxWriteResult Closed = 2
@@ -159,7 +178,7 @@ type Flos.RuntimeState enum : System.Byte
   field Flos.RuntimeState Stopped = 5
   field Flos.RuntimeState Stopping = 4
 type Flos.ScheduleBuilder<TInput, TOutput> sealed class
-  method Flos.NodeRef Add(System.String id, System.Action<TInput> step)
+  method Flos.NodeRef Add(System.String id, Flos.ScheduleStep<TInput> step)
   method System.Void AddEdge(Flos.NodeRef before, Flos.NodeRef after)
   method Flos.NodeRef Anchor(System.String id)
   method System.Void AssociateWithModule(Flos.NodeRef node, Flos.ModuleBuilder module)
@@ -188,10 +207,15 @@ type Flos.SchedulePlan sealed class
 type Flos.ScheduleStatus readonly struct
   property System.Int64 LastCompletedSequence { get; }
   property System.Int32 ScheduleIndex { get; }
+type Flos.ScheduleStep<TInput> sealed class : System.MulticastDelegate
+  constructor Flos.ScheduleStep<TInput>(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(in TInput input, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(in TInput input, System.IAsyncResult result)
+  method System.Void Invoke(in TInput input)
 type Flos.StandardLogicLayout<TInput> sealed class
-  method Flos.NodeRef Ingest(System.String id, System.Action<TInput> step)
-  method Flos.NodeRef Observe(System.String id, System.Action<TInput> step)
-  method Flos.NodeRef Simulate(System.String id, System.Action<TInput> step)
+  method Flos.NodeRef Ingest(System.String id, Flos.ScheduleStep<TInput> step)
+  method Flos.NodeRef Observe(System.String id, Flos.ScheduleStep<TInput> step)
+  method Flos.NodeRef Simulate(System.String id, Flos.ScheduleStep<TInput> step)
 type Flos.Unit readonly struct implements System.IEquatable<Flos.Unit>
   method System.Boolean Equals(Flos.Unit other)
   method System.Boolean Equals(System.Object obj)

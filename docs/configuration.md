@@ -84,7 +84,7 @@ remove an already pending valid value.
 ## Apply from one authoritative writer
 
 ```csharp
-if (slot.TryApplyLatest(out ConfigChange<GameConfig> change))
+if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 {
     game.UseConfiguration(change.Current.Value);
     audit.Record(
@@ -98,6 +98,11 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig> change))
 `ConfigSnapshot<T>`. Readers of `Current` observe either the previous root or the new root. The API
 supports concurrent staging producers and requires one authoritative applying writer.
 
+The nullable annotation reflects the discriminated result: `change` is non-null on the `true`
+branch and may be null on `false`. `Stage` performs validation and preallocates the pending snapshot,
+change, and detached state. `TryApplyLatest` invokes no user code and allocates no objects on either
+the publish or no-pending path.
+
 When a Runtime uses live configuration, apply it at a defined game-logic boundary, such as an
 ingestion node. A proposal staged during an invocation should become visible at a later boundary so
 that one invocation sees one configuration revision.
@@ -108,3 +113,7 @@ Values consumed by an existing topology can usually be published live: tuning va
 tables, curves, and feature parameters are common examples. Changes to Module or Schedule topology,
 generic types, resource ownership, host capabilities, or engine object construction require a new
 composition and Runtime.
+
+File watching, decoding, schema migration, and candidate transport remain host services. This API
+therefore provides live atomic data publication at a chosen boundary; it does not reload code or
+mutate a built Runtime.

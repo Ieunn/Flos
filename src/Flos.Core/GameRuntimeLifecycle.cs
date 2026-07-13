@@ -8,7 +8,11 @@ namespace Flos
 
 public sealed partial class GameRuntime : IAsyncDisposable
 {
+    private static readonly AsyncLocal<object?> RuntimeOwnedCallback =
+        new AsyncLocal<object?>();
+
     private readonly object _lifecycleGate = new object();
+    private readonly object _runtimeOwnedCallbackToken = new object();
     private readonly HashSet<object> _ownedReferences =
         new HashSet<object>(ReferenceIdentityComparer.Instance);
     private readonly TaskCompletionSource<object?> _shutdownCompletion =
@@ -33,7 +37,6 @@ public sealed partial class GameRuntime : IAsyncDisposable
     private Exception? _startupPrimaryException;
     private bool _startupPrimaryIsRuntimeFault;
     private RuntimeFault? _runtimeFault;
-    private Task? _shutdownWorker;
 
     /// <summary>
     /// Gets the stable one-shot Task that succeeds with the first committed Runtime fault.
@@ -115,14 +118,26 @@ public sealed partial class GameRuntime : IAsyncDisposable
         return RunStartAsync(linkedToken);
     }
 
+    /// <summary>Requests orderly shutdown without joining the cleanup Task.</summary>
+    /// <remarks>
+    /// Runtime-owned callbacks and Schedule nodes use this method when they need to initiate
+    /// shutdown, then return through their normal completion path. The lifecycle owner later
+    /// joins the same cleanup through <see cref="StopAsync"/> or <see cref="DisposeAsync"/>.
+    /// Repeated requests are idempotent.
+    /// </remarks>
+    public void RequestStop() =>
+        _ = RequestShutdown(dispose: false, requestOnly: true);
+
     /// <summary>
     /// Requests non-cancelable shutdown and joins the Runtime's shared cleanup outcome.
     /// </summary>
     /// <remarks>
     /// Cleanup continues after individual failures. One or more failures fault the shared
-    /// Task with one unflattened <see cref="AggregateException"/> in attempt order.
+    /// Task with one unflattened <see cref="AggregateException"/> in attempt order. Runtime-owned
+    /// callbacks initiate shutdown with <see cref="RequestStop"/>; joining from their logical
+    /// async flow is rejected because cleanup already joins that callback.
     /// </remarks>
-    public Task StopAsync() => RequestShutdown(dispose: false);
+    public Task StopAsync() => RequestShutdown(dispose: false, requestOnly: false);
 
     /// <summary>
     /// Ensures the same shared shutdown and monotonically upgrades its terminal target.
@@ -131,7 +146,8 @@ public sealed partial class GameRuntime : IAsyncDisposable
     /// This method owns no second resource set. It joins the same cleanup and error outcome
     /// as <see cref="StopAsync"/> and makes later Stop/Dispose calls terminal no-ops.
     /// </remarks>
-    public ValueTask DisposeAsync() => new ValueTask(RequestShutdown(dispose: true));
+    public ValueTask DisposeAsync() =>
+        new ValueTask(RequestShutdown(dispose: true, requestOnly: false));
 
     internal int GetOutstandingOperationCount(ModuleOperations operations)
     {
@@ -167,7 +183,10 @@ public sealed partial class GameRuntime : IAsyncDisposable
         {
             // Reservation precedes this caller-thread invocation, so Stop can see and join
             // the factory window without Core selecting a scheduler.
-            task = operation(operations.Stopping);
+            using (EnterRuntimeOwnedCallback())
+            {
+                task = operation(operations.Stopping);
+            }
         }
         catch (Exception error)
         {
@@ -246,7 +265,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
             List<OwnedResource> resources = module.Resources;
             for (int resourceIndex = 0; resourceIndex < resources.Count; resourceIndex++)
             {
-                if (!_ownedReferences.Add(resources[resourceIndex].Value))
+                if (!_ownedReferences.Add(resources[resourceIndex].Value!))
                 {
                     throw new InvalidOperationException(
                         "Build admitted duplicate prebuilt ownership.");
@@ -255,8 +274,16 @@ public sealed partial class GameRuntime : IAsyncDisposable
         }
     }
 
-    private Task RequestShutdown(bool dispose)
+    private Task RequestShutdown(bool dispose, bool requestOnly)
     {
+        if (!requestOnly &&
+            ReferenceEquals(RuntimeOwnedCallback.Value, _runtimeOwnedCallbackToken))
+        {
+            throw new InvalidOperationException(
+                "Runtime shutdown cannot be joined from Runtime-owned callback work; " +
+                "call RequestStop to initiate it.");
+        }
+
         CancellationTokenSource? cancelStartup = null;
         bool launchShutdown = false;
         Task? activeInvocationDrain = null;
@@ -264,11 +291,13 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
         lock (_lifecycleGate)
         {
-            if (_invocationActive &&
+            if (!requestOnly &&
+                _invocationActive &&
                 _activeInvocationThreadId == Environment.CurrentManagedThreadId)
             {
                 throw new InvalidOperationException(
-                    "Runtime shutdown cannot be requested from an active Invocation.");
+                    "Runtime shutdown cannot be joined from an active Invocation; " +
+                    "call RequestStop to initiate it.");
             }
 
             switch (_lifecycleState)
@@ -344,11 +373,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
         if (launchShutdown)
         {
-            Task worker = RunShutdownAsync(activeInvocationDrain);
-            lock (_lifecycleGate)
-            {
-                _shutdownWorker = worker;
-            }
+            _ = RunShutdownAsync(activeInvocationDrain);
         }
 
         return result;
@@ -372,7 +397,12 @@ public sealed partial class GameRuntime : IAsyncDisposable
                     ModuleStartHook? hook = module.StartHook;
                     if (hook is not null)
                     {
-                        ValueTask returned = hook(context, startupCancellation);
+                        ValueTask returned;
+                        using (EnterRuntimeOwnedCallback())
+                        {
+                            returned = hook(context, startupCancellation);
+                        }
+
                         // Consume a custom source once outside the control lock, then
                         // publish/probe only stable BCL Task state for Context sealing.
                         Task completion = returned.AsTask();
@@ -585,6 +615,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
             _startupStopSource = null;
             _linkedStartupSource = null;
             cancelFaultSignal = _runtimeFault is null;
+            ReleaseTerminalReferencesUnderLock();
         }
 
         linkedSource?.Dispose();
@@ -629,10 +660,11 @@ public sealed partial class GameRuntime : IAsyncDisposable
         bool includeStartupOperationErrors,
         List<Exception> errors)
     {
+        ModuleOperations operations = module.Operations!;
         OperationSeal seal;
         lock (_lifecycleGate)
         {
-            seal = module.Operations.SealUnderLock();
+            seal = operations.SealUnderLock();
         }
 
         if (seal.CancelStopping)
@@ -640,7 +672,10 @@ public sealed partial class GameRuntime : IAsyncDisposable
             try
             {
                 // User cancellation callbacks never run while the control-state gate is held.
-                module.Operations.CancelStopping();
+                using (EnterRuntimeOwnedCallback())
+                {
+                    operations.CancelStopping();
+                }
             }
             catch (Exception error)
             {
@@ -662,7 +697,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
         {
             lock (_lifecycleGate)
             {
-                module.Operations.AppendStartupFaultsUnderLock(errors);
+                operations.AppendStartupFaultsUnderLock(errors);
             }
         }
 
@@ -672,9 +707,10 @@ public sealed partial class GameRuntime : IAsyncDisposable
                 releaseCreated: true,
                 errors)
             .ConfigureAwait(false);
+        operations.DisposeStoppingSource();
     }
 
-    private static async Task InvokeStopHookAsync(
+    private async Task InvokeStopHookAsync(
         CompiledModule module,
         List<Exception> errors)
     {
@@ -686,7 +722,13 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
         try
         {
-            await hook().ConfigureAwait(false);
+            ValueTask returned;
+            using (EnterRuntimeOwnedCallback())
+            {
+                returned = hook();
+            }
+
+            await returned.ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -694,7 +736,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
         }
     }
 
-    private static async Task ReleaseResourcesAsync(
+    private async Task ReleaseResourcesAsync(
         CompiledModule module,
         bool releasePrebuilt,
         bool releaseCreated,
@@ -713,17 +755,26 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
             // Mark before invoking project code so reentrancy can never release twice.
             resource.IsReleased = true;
+            object value = resource.Value!;
+            resource.Value = null;
             try
             {
                 if (resource.IsAsync)
                 {
-                    await ((IAsyncDisposable)resource.Value)
-                        .DisposeAsync()
-                        .ConfigureAwait(false);
+                    ValueTask returned;
+                    using (EnterRuntimeOwnedCallback())
+                    {
+                        returned = ((IAsyncDisposable)value).DisposeAsync();
+                    }
+
+                    await returned.ConfigureAwait(false);
                 }
                 else
                 {
-                    ((IDisposable)resource.Value).Dispose();
+                    using (EnterRuntimeOwnedCallback())
+                    {
+                        ((IDisposable)value).Dispose();
+                    }
                 }
             }
             catch (Exception error)
@@ -913,7 +964,10 @@ public sealed partial class GameRuntime : IAsyncDisposable
     {
         try
         {
-            source.Cancel();
+            using (EnterRuntimeOwnedCallback())
+            {
+                source.Cancel();
+            }
         }
         catch (Exception error)
         {
@@ -950,6 +1004,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
             _startupStopSource = null;
             _linkedStartupSource = null;
             cancelFaultSignal = _runtimeFault is null;
+            ReleaseTerminalReferencesUnderLock();
         }
 
         linkedSource?.Dispose();
@@ -981,8 +1036,35 @@ public sealed partial class GameRuntime : IAsyncDisposable
         stopSource?.Dispose();
     }
 
+    private RuntimeOwnedCallbackScope EnterRuntimeOwnedCallback() =>
+        new RuntimeOwnedCallbackScope(_runtimeOwnedCallbackToken);
+
+    private void ReleaseTerminalReferencesUnderLock()
+    {
+        _ownedReferences.Clear();
+        _startupPostPrimaryErrors.Clear();
+        _startupCancellationDispatchCompletion = null;
+        _startupCancellationError = null;
+        _startupPrimaryException = null;
+        Volatile.Write(ref _nodeProbe, null);
+        Compiled.ReleaseTerminalReferencesUnderLock();
+    }
+
     private sealed class StartupFaultCommittedException : Exception
     {
+    }
+
+    private readonly struct RuntimeOwnedCallbackScope : IDisposable
+    {
+        private readonly object? _previous;
+
+        internal RuntimeOwnedCallbackScope(object token)
+        {
+            _previous = RuntimeOwnedCallback.Value;
+            RuntimeOwnedCallback.Value = token;
+        }
+
+        public void Dispose() => RuntimeOwnedCallback.Value = _previous;
     }
 }
 

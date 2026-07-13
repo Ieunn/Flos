@@ -17,16 +17,11 @@
     <PackageProjectUrl>https://github.com/Ieunn/Flos</PackageProjectUrl>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/Ieunn/Flos.git</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <DebugType>portable</DebugType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
   </PropertyGroup>
-
-  <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <None Include="$(MSBuildThisFileDirectory)../README.md"
-          Pack="true"
-          PackagePath="/"
-          Link="README.md" />
-    <None Include="$(MSBuildThisFileDirectory)../README.zh-CN.md"
-          Pack="true"
-          PackagePath="/"
-          Link="README.zh-CN.md" />
-  </ItemGroup>
 </Project>

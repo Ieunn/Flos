@@ -82,7 +82,7 @@ switch (result.Status)
 ## 由单一权威写入方发布
 
 ```csharp
-if (slot.TryApplyLatest(out ConfigChange<GameConfig> change))
+if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 {
     game.UseConfiguration(change.Current.Value);
     audit.Record(
@@ -96,6 +96,10 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig> change))
 线程只会观察到旧配置根对象或新配置根对象。API 支持多个并发暂存生产者，并要求由一个权威写入
 方执行发布。
 
+可空注解与判别结果保持一致：返回 `true` 的分支中 `change` 一定非空，返回 `false` 时可以为空。
+`Stage` 完成验证，并预先创建等待发布的快照、变更对象和分离状态。`TryApplyLatest` 的发布路径与
+无候选路径均不调用用户代码，也不分配对象。
+
 运行时使用可更新配置时，应在确定的游戏逻辑边界发布，例如输入处理节点。一次调度调用期间产生
 的候选值应在后续边界生效，使一次调用始终观察同一配置修订版本。
 
@@ -103,3 +107,6 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig> change))
 
 现有拓扑直接使用的数值通常适合运行期发布，例如平衡参数、内容表、曲线和功能参数。模块或调度
 拓扑、泛型类型、资源所有权、宿主能力和引擎对象构造发生变化时，需要创建新的组合与运行时。
+
+文件监视、解码、结构迁移和候选值传输由宿主服务负责。此 API 在选定边界提供运行期原子数据
+发布；代码重载和已构建运行时的结构修改不在其职责范围内。

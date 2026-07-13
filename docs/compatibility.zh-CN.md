@@ -15,6 +15,9 @@
 仓库使用的构建 SDK 由 `global.json` 单独选择。引用已编译软件包的项目不会继承仓库 SDK 或源码
 语言版本。
 
+每个软件包包含独立 README 与 XML API 文档。打包过程还会生成带可移植 PDB 的 `.snupkg`，PDB
+记录对应仓库提交的 Source Link 信息。两个主软件包在 .NET Standard 2.1 下均保持空依赖组。
+
 ## 宿主兼容性
 
 Core 不依赖具体宿主。能够使用其目标框架，并遵守生命周期、线程和同步执行契约的环境可以调用
@@ -30,13 +33,16 @@ Flos 0.1 不发布 Unity、Godot 或其他引擎的正式桥接，因此不声�
 ## 版本规则
 
 0.1 属于 1.0 之前的版本。后续早期版本可能包含破坏性变更，发布时应明确记录。软件包源码中的
-公共 API 基线用于防止开发期间意外改变接口范围，不构成 1.0 稳定性承诺。
+`PublicAPI.Shipped.txt` 是供源码审查使用的接口清单，当前项目没有使用分析器自动比较该文件。
+打包期间会运行 SDK package validation；产生首个稳定发布基线后，应将其版本设为兼容性比较
+目标。这两项机制都不构成 0.x 版本的 1.0 稳定性承诺。
 
 ## 构建已声明源码范围
 
 ```sh
 dotnet restore Flos.slnx
 dotnet build Flos.slnx -c Release --no-restore
+dotnet pack Flos.slnx -c Release --no-build
 ```
 
 公开解决方案只包含上表列出的两个发布产物。

@@ -17,6 +17,11 @@ public enum InboxWriteResult : byte
     Closed
 }
 
+/// <summary>Reads one detached inbox batch within its synchronous lease.</summary>
+/// <typeparam name="T">The detached item type.</typeparam>
+/// <param name="items">The items in successful append order, valid only for this call.</param>
+public delegate void InboxBatchReader<T>(ReadOnlySpan<T> items);
+
 /// <summary>
 /// Provides a bounded multi-producer, single-consumer batch handoff.
 /// </summary>
@@ -184,10 +189,7 @@ public sealed class BoundedInbox<T> : IDisposable
         {
             // Validate before clearing. A stale copied lease may reference a buffer that has
             // already become active again, and clearing it first would corrupt live messages.
-            if (!_leaseOutstanding ||
-                generation != _leaseGeneration ||
-                count != _leasedCount ||
-                !ReferenceEquals(buffer, _leasedBuffer))
+            if (!IsCurrentBatch(buffer, count, generation))
             {
                 throw new InvalidOperationException("The batch lease is stale or has already been returned.");
             }
@@ -199,6 +201,24 @@ public sealed class BoundedInbox<T> : IDisposable
             _spareBuffer = buffer;
         }
     }
+
+    internal void ValidateBatch(T[] buffer, int count, long generation)
+    {
+        lock (_gate)
+        {
+            if (!IsCurrentBatch(buffer, count, generation))
+            {
+                throw new InvalidOperationException(
+                    "The batch lease is stale or has already been returned.");
+            }
+        }
+    }
+
+    private bool IsCurrentBatch(T[] buffer, int count, long generation) =>
+        _leaseOutstanding &&
+        generation == _leaseGeneration &&
+        count == _leasedCount &&
+        ReferenceEquals(buffer, _leasedBuffer);
 
     private static long NextGeneration(long current)
     {
@@ -235,10 +255,31 @@ public ref struct InboxBatch<T>
     /// <summary>Gets the number of detached items.</summary>
     public int Count => _count;
 
-    /// <summary>Gets the detached items in successful append order.</summary>
-    public ReadOnlySpan<T> Items => _buffer is null
-        ? ReadOnlySpan<T>.Empty
-        : new ReadOnlySpan<T>(_buffer, 0, _count);
+    /// <summary>Synchronously reads the detached items without exposing the leased span.</summary>
+    /// <param name="reader">The non-null reader invoked once with this batch's items.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="reader"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The lease is stale or already returned.</exception>
+    public void Read(InboxBatchReader<T> reader)
+    {
+        if (reader is null)
+        {
+            throw new ArgumentNullException(nameof(reader));
+        }
+
+        if (_owner is null)
+        {
+            reader(ReadOnlySpan<T>.Empty);
+            return;
+        }
+
+        if (_isReturned)
+        {
+            throw new InvalidOperationException("The batch lease has already been returned.");
+        }
+
+        _owner.ValidateBatch(_buffer!, _count, _generation);
+        reader(new ReadOnlySpan<T>(_buffer, 0, _count));
+    }
 
     /// <summary>Clears references in the leased range and returns the buffer.</summary>
     /// <exception cref="InvalidOperationException">The non-empty lease was copied, returned twice, or is stale.</exception>

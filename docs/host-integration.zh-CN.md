@@ -43,6 +43,55 @@ public sealed class GameComposition
 异步监督任务应保存在字段或其他明确所有者中。返回 `void` 的平台生命周期方法可以启动一个受
 观察的任务，并在后续关闭流程等待其结束。这样可以完整保留启动、故障观察与清理异常。
 
+下面的模式为监督任务提供了完整所有权：
+
+```csharp
+private Task? faultMonitor;
+
+async Task StartCompositionAsync(GameComposition composition)
+{
+    await composition.Runtime.StartAsync();
+    faultMonitor = ObserveFaultAsync(composition.Runtime);
+    OpenInput();
+}
+
+async Task ObserveFaultAsync(GameRuntime runtime)
+{
+    try
+    {
+        RuntimeFault fault = await runtime.WhenFaulted.ConfigureAwait(false);
+        PostToHost(() =>
+        {
+            CloseInput();
+            PublishFault(fault);
+        });
+    }
+    catch (OperationCanceledException) when (runtime.WhenFaulted.IsCanceled)
+    {
+        // 无故障终态负责完成这次取消。
+    }
+}
+
+async Task StopCompositionAsync(GameComposition composition)
+{
+    CloseInput();
+    try
+    {
+        await composition.Runtime.DisposeAsync();
+    }
+    finally
+    {
+        if (faultMonitor is not null)
+        {
+            await faultMonitor;
+        }
+    }
+}
+```
+
+`PostToHost` 代表项目选择的引擎、UI 或服务器派发机制。监督任务只拥有故障观察，宿主关闭路径
+拥有 `DisposeAsync` 及其清理错误。
+
 ## 从宿主固有边界驱动
 
 游戏引擎可以从帧回调调用句柄，服务器可以从完成验证的命令循环调用，无图形界面模拟程序可以
@@ -55,7 +104,7 @@ if (outcome.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 {
     Consume(completed.ScheduleId, completed.Sequence, completed.Output);
 }
-else if (outcome.TryGetFault(out RuntimeFault fault))
+else if (outcome.TryGetFault(out RuntimeFault? fault))
 {
     CloseInput();
     PublishFault(fault);
@@ -64,6 +113,11 @@ else if (outcome.TryGetFault(out RuntimeFault fault))
 
 只有已完成输出可以进入表现层、网络同步或响应。默认执行策略还会由首次成功调用确定线程亲和关系，
 因此首次调用应来自计划负责执行的线程。
+
+调度节点是同步 `ScheduleStep<TInput>` 实现。宿主协程和帧感知 Awaitable 可以与 Flos 并行使用，
+`ModuleOperations` 则承载由运行时持有的任务；两条路径都将不可变结果交给后续调用。节点可以用
+项目输出通知生命周期所有者，也可以调用 `RequestStop`，随后完成当前调用，并将关闭等待及依赖
+关闭才能结束的工作留给外部所有者。
 
 ## 时间与固定步长
 
@@ -79,6 +133,10 @@ else if (outcome.TryGetFault(out RuntimeFault fault))
 先关闭宿主的外部输入入口，再按项目要求关闭或排空交接结构，等待
 `GameRuntime.DisposeAsync`，等待宿主持有的监督任务，最后释放平台对象。生命周期较短的平台
 对象不应独自持有尚未结束的异步清理过程。
+
+`BoundedInbox<T>` 的常用顺序是停止生产者、调用 `Close`、执行最后一次
+`DetachAll` 并释放批次，随后释放收件箱。关闭期间也要处理每个 `TryWrite` 结果；延迟到达的生产者
+会收到普通数据结果 `Closed`。
 
 启动期间调用释放会触发内部启动取消并等待回滚。运行时已经发生故障时，释放仍会完成全部清理。
 

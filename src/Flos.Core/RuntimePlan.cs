@@ -147,7 +147,7 @@ public sealed class RuntimeBuild
         }
 
         CompiledSchedule compiled = Runtime.Compiled.Schedules[scheduleIndex];
-        if (!ReferenceEquals(compiled.Definition, definition))
+        if (compiled.ScheduleIndex != scheduleIndex)
         {
             throw new ArgumentException(
                 "The Schedule token was not compiled by this RuntimeBuild.",
@@ -224,37 +224,57 @@ internal sealed class CompiledRuntime
 
     internal bool IsNodeTrackingEnabled { get; }
 
-    internal INodeProbe? NodeProbe { get; }
+    internal INodeProbe? NodeProbe { get; set; }
+
+    internal void ReleaseTerminalReferencesUnderLock()
+    {
+        NodeProbe = null;
+
+        for (int moduleIndex = 0; moduleIndex < Modules.Length; moduleIndex++)
+        {
+            Modules[moduleIndex].ReleaseTerminalReferencesUnderLock();
+        }
+
+        for (int scheduleIndex = 0; scheduleIndex < Schedules.Length; scheduleIndex++)
+        {
+            Schedules[scheduleIndex].ReleaseTerminalReferencesUnderLock();
+        }
+    }
 }
 
 internal sealed class CompiledSchedule
 {
     private long _lastCompletedSequence = -1;
+    private readonly int _scheduleIndex;
 
     internal CompiledSchedule(
-        ScheduleDefinition definition,
+        int scheduleIndex,
         Delegate?[] steps,
         Delegate outputFactory)
     {
-        Definition = definition;
+        _scheduleIndex = scheduleIndex;
         Steps = steps;
         OutputFactory = outputFactory;
     }
 
-    internal ScheduleDefinition Definition { get; }
-
     internal Delegate?[] Steps { get; }
 
-    internal Delegate OutputFactory { get; }
+    internal Delegate? OutputFactory { get; private set; }
 
     internal object? Handle { get; set; }
 
-    internal int ScheduleIndex => Definition.RegistrationOrdinal;
+    internal int ScheduleIndex => _scheduleIndex;
 
     internal long LastCompletedSequence
     {
         get => Interlocked.Read(ref _lastCompletedSequence);
         set => Interlocked.Exchange(ref _lastCompletedSequence, value);
+    }
+
+    internal void ReleaseTerminalReferencesUnderLock()
+    {
+        Array.Clear(Steps, 0, Steps.Length);
+        OutputFactory = null;
     }
 }
 

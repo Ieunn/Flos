@@ -50,6 +50,56 @@ Keep any asynchronous supervision task in a field or another explicit owner. Pla
 methods that return `void` should initiate an observed task whose completion is joined later. This
 avoids losing startup, fault-observation, or cleanup exceptions.
 
+One compact ownership pattern is:
+
+```csharp
+private Task? faultMonitor;
+
+async Task StartCompositionAsync(GameComposition composition)
+{
+    await composition.Runtime.StartAsync();
+    faultMonitor = ObserveFaultAsync(composition.Runtime);
+    OpenInput();
+}
+
+async Task ObserveFaultAsync(GameRuntime runtime)
+{
+    try
+    {
+        RuntimeFault fault = await runtime.WhenFaulted.ConfigureAwait(false);
+        PostToHost(() =>
+        {
+            CloseInput();
+            PublishFault(fault);
+        });
+    }
+    catch (OperationCanceledException) when (runtime.WhenFaulted.IsCanceled)
+    {
+        // Fault-free terminal shutdown owns this cancellation.
+    }
+}
+
+async Task StopCompositionAsync(GameComposition composition)
+{
+    CloseInput();
+    try
+    {
+        await composition.Runtime.DisposeAsync();
+    }
+    finally
+    {
+        if (faultMonitor is not null)
+        {
+            await faultMonitor;
+        }
+    }
+}
+```
+
+`PostToHost` represents the engine, UI, or server dispatch mechanism selected by the application.
+The monitor owns observation only; the host shutdown path owns `DisposeAsync` and its cleanup
+errors.
+
 ## Drive from the host's natural boundary
 
 An engine can call a handle from a frame callback. A server can call one from a validated command
@@ -63,7 +113,7 @@ if (outcome.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 {
     Consume(completed.ScheduleId, completed.Sequence, completed.Output);
 }
-else if (outcome.TryGetFault(out RuntimeFault fault))
+else if (outcome.TryGetFault(out RuntimeFault? fault))
 {
     CloseInput();
     PublishFault(fault);
@@ -73,6 +123,12 @@ else if (outcome.TryGetFault(out RuntimeFault fault))
 Only a completed output should reach presentation, replication, or a response. The first successful
 invocation also establishes thread affinity under the default execution policy, so the host should
 make that call from the thread intended to own execution.
+
+Schedule nodes are synchronous `ScheduleStep<TInput>` implementations. Host coroutines and
+frame-aware awaitables can run beside Flos, and `ModuleOperations` covers Runtime-owned tasks. Both
+paths feed immutable results into a later invocation. A node can signal the lifecycle owner through
+project output or call `RequestStop`, then finishes the current invocation without joining shutdown
+or work whose completion depends on that shutdown.
 
 ## Time and fixed steps
 
@@ -91,6 +147,10 @@ First close the host's external input route. Then close or drain project handoff
 required, await `GameRuntime.DisposeAsync`, join host-owned supervision tasks, and release the final
 platform owner. A platform object with a short lifetime should not be the sole owner of an
 incomplete asynchronous teardown.
+
+For a `BoundedInbox<T>`, the usual order is to stop producers, call `Close`, perform the final
+`DetachAll`/batch disposal, and dispose the inbox. Every `TryWrite` result is handled even during
+teardown, because late producers receive `Closed` as ordinary data.
 
 Calling dispose during startup requests internal startup cancellation and waits for rollback.
 Calling it after a Runtime fault still performs full cleanup.

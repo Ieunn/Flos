@@ -303,6 +303,15 @@ public sealed class ModuleBuilder
     }
 }
 
+/// <summary>Executes one Schedule node synchronously with a read-only input reference.</summary>
+/// <typeparam name="TInput">The per-Invocation input type.</typeparam>
+/// <param name="input">The input shared by every node in the Invocation.</param>
+/// <remarks>
+/// The by-reference parameter makes asynchronous implementations invalid C# while avoiding a
+/// copy for value-type inputs. Lambda parameters must declare the <see langword="in"/> modifier.
+/// </remarks>
+public delegate void ScheduleStep<TInput>(in TInput input);
+
 /// <summary>Declares a typed Schedule DAG and its unique completion factory.</summary>
 /// <typeparam name="TInput">The per-invocation input type.</typeparam>
 /// <typeparam name="TOutput">The completed output type.</typeparam>
@@ -324,7 +333,7 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     /// <param name="id">The non-empty node ID, unique within this Schedule.</param>
     /// <param name="step">The synchronous node delegate. Build never invokes it.</param>
     /// <returns>An opaque token for edges and Module metadata.</returns>
-    public NodeRef Add(string id, Action<TInput> step)
+    public NodeRef Add(string id, ScheduleStep<TInput> step)
     {
         _definition.Root.EnsureMutable();
         BuilderArgument.ValidateId(id, nameof(id));
@@ -408,7 +417,7 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     private NodeRef AddStandardNode(
         StandardLogicRegion region,
         string id,
-        Action<TInput> step)
+        ScheduleStep<TInput> step)
     {
         NodeRef node = Add(id, step);
         switch (region)
@@ -437,24 +446,24 @@ public sealed class ScheduleBuilder<TInput, TOutput>
 /// <typeparam name="TInput">The owning Schedule's input type.</typeparam>
 public sealed class StandardLogicLayout<TInput>
 {
-    private readonly Func<StandardLogicRegion, string, Action<TInput>, NodeRef> _add;
+    private readonly Func<StandardLogicRegion, string, ScheduleStep<TInput>, NodeRef> _add;
 
     internal StandardLogicLayout(
-        Func<StandardLogicRegion, string, Action<TInput>, NodeRef> add)
+        Func<StandardLogicRegion, string, ScheduleStep<TInput>, NodeRef> add)
     {
         _add = add;
     }
 
     /// <summary>Registers a node before the input-applied anchor.</summary>
-    public NodeRef Ingest(string id, Action<TInput> step) =>
+    public NodeRef Ingest(string id, ScheduleStep<TInput> step) =>
         _add(StandardLogicRegion.Ingest, id, step);
 
     /// <summary>Registers a node between the two standard anchors.</summary>
-    public NodeRef Simulate(string id, Action<TInput> step) =>
+    public NodeRef Simulate(string id, ScheduleStep<TInput> step) =>
         _add(StandardLogicRegion.Simulate, id, step);
 
     /// <summary>Registers a node after the simulation-completed anchor.</summary>
-    public NodeRef Observe(string id, Action<TInput> step) =>
+    public NodeRef Observe(string id, ScheduleStep<TInput> step) =>
         _add(StandardLogicRegion.Observe, id, step);
 }
 

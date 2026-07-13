@@ -46,9 +46,9 @@ int position = 0;
 bool interactionOccurred = false;
 
 StandardLogicLayout<TurnInput> layout = turn.UseStandardLogicLayout();
-layout.Ingest("input.reset", _ => interactionOccurred = false);
-layout.Simulate("movement.apply", input => position += input.Movement);
-layout.Simulate("interaction.apply", input =>
+layout.Ingest("input.reset", (in TurnInput _) => interactionOccurred = false);
+layout.Simulate("movement.apply", (in TurnInput input) => position += input.Movement);
+layout.Simulate("interaction.apply", (in TurnInput input) =>
 {
     interactionOccurred = input.Interact;
 });
@@ -57,6 +57,11 @@ turn.CompleteWith(() => new TurnOutput(position, interactionOccurred));
 
 Applications may also use `Add`, `Anchor`, and `AddEdge` to declare a custom directed acyclic graph.
 Node registration order is not a substitute for an ordering edge.
+
+`ScheduleStep<TInput>` passes the input through a read-only reference. Lambdas therefore declare
+the parameter type and `in` modifier, while method groups bind directly to methods with an `in`
+parameter. C# rejects `async` implementations of this signature, keeping every invocation within
+one synchronous host boundary.
 
 ## Build and bind
 
@@ -70,9 +75,11 @@ GameRuntime runtime = build.Runtime;
 ScheduleHandle<TurnInput, TurnOutput> handle = build.Bind(turn);
 ```
 
-Invalid identifiers, graph cycles, missing output factories, foreign builder tokens, and invalid
-ownership declarations are reported together through `BuildException.Errors`. No resource
-ownership is transferred when a build fails.
+Null and empty identifiers fail at the declaration call with `ArgumentNullException` or
+`ArgumentException`. Errors that require the complete composition—duplicate identifiers, graph
+cycles, missing output factories, foreign tokens, conflicting associations, and duplicate
+ownership—are reported together through `BuildException.Errors`. Resource ownership transfers
+only after a successful build.
 
 ## Start, execute, and stop
 
@@ -88,7 +95,7 @@ try
     {
         Present(completed.Output);
     }
-    else if (outcome.TryGetFault(out RuntimeFault fault))
+    else if (outcome.TryGetFault(out RuntimeFault? fault))
     {
         ReportRuntimeFault(fault);
     }
@@ -102,6 +109,8 @@ finally
 `TryRun` executes on the caller's thread and returns only after all nodes and the output factory
 finish. The host must inspect the outcome before using the output. A node exception commits the
 Runtime's first execution fault and prevents a partial result from being presented as completed.
+The completion boundary governs Core's output publication and sequence; changes already made to
+project state, configuration, or native systems remain in place when a later node faults.
 
 `GameRuntime` has a one-use lifecycle. To change the static composition, dispose the current
 Runtime and build a new one.

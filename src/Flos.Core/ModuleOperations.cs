@@ -9,7 +9,7 @@ namespace Flos
 /// <summary>Owns and observes one Module's Runtime-managed asynchronous operations.</summary>
 public sealed class ModuleOperations
 {
-    private readonly GameRuntime _runtime;
+    private GameRuntime? _runtime;
     private readonly CancellationTokenSource _stoppingSource =
         new CancellationTokenSource();
     private readonly Dictionary<string, OperationReservation> _outstanding =
@@ -37,7 +37,8 @@ public sealed class ModuleOperations
     /// <summary>
     /// Gets a competitive snapshot of accepted reservations that have not finished handoff.
     /// </summary>
-    public int OutstandingCount => _runtime.GetOutstandingOperationCount(this);
+    public int OutstandingCount =>
+        Volatile.Read(ref _runtime)?.GetOutstandingOperationCount(this) ?? 0;
 
     /// <summary>
     /// Attempts to reserve and invoke one Runtime-owned operation on the calling thread.
@@ -54,7 +55,9 @@ public sealed class ModuleOperations
     /// Task is expected cancellation only when it is Canceled after <see cref="Stopping"/> was
     /// canceled; a Faulted Task carrying <see cref="OperationCanceledException"/> remains a
     /// fault. A synchronously thrown cancellation is expected only when it carries that exact
-    /// canceled token.
+    /// canceled token. An operation initiates owner shutdown with
+    /// <see cref="GameRuntime.RequestStop"/> and then completes normally; joining owner shutdown
+    /// from the operation's logical async flow is rejected because cleanup already joins it.
     /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="operationId"/> or <paramref name="operation"/> is null.
@@ -82,7 +85,8 @@ public sealed class ModuleOperations
             throw new ArgumentNullException(nameof(operation));
         }
 
-        return _runtime.TryStartOperation(this, operationId, operation);
+        GameRuntime? runtime = Volatile.Read(ref _runtime);
+        return runtime is not null && runtime.TryStartOperation(this, operationId, operation);
     }
 
     internal string ModuleId { get; }
@@ -107,7 +111,7 @@ public sealed class ModuleOperations
 
         reservation = new OperationReservation(this, operationId, _nextOrdinal++);
         _outstanding.Add(operationId, reservation);
-        _runtime.PublishDiagnosticsChangeUnderLock();
+        _runtime!.PublishDiagnosticsChangeUnderLock();
         return true;
     }
 
@@ -122,7 +126,7 @@ public sealed class ModuleOperations
 
         reservation.IsReleased = true;
         _outstanding.Remove(reservation.OperationId);
-        _runtime.PublishDiagnosticsChangeUnderLock();
+        _runtime!.PublishDiagnosticsChangeUnderLock();
         TaskCompletionSource<object?>? drained =
             _isSealed && _outstanding.Count == 0
                 ? _drainedCompletion
@@ -185,6 +189,16 @@ public sealed class ModuleOperations
         }
 
         _startupFaults.Clear();
+    }
+
+    internal void DisposeStoppingSource() => _stoppingSource.Dispose();
+
+    internal void ReleaseTerminalReferencesUnderLock()
+    {
+        _outstanding.Clear();
+        _startupFaults.Clear();
+        _drainedCompletion = null;
+        Volatile.Write(ref _runtime, null);
     }
 }
 

@@ -478,7 +478,7 @@ internal static class BuilderCompiler
             nodes,
             planEdges);
         compiled = new CompiledSchedule(
-            definition,
+            definition.RegistrationOrdinal,
             steps,
             definition.CompletionFactories[0]);
     }

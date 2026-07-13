@@ -15,6 +15,10 @@ establish support for an engine, platform, deployment model, or ahead-of-time co
 The repository build SDK is selected separately in `global.json`. Consumers of compiled packages
 do not inherit the repository SDK or source-language setting.
 
+Each package carries its own README and XML API documentation. Packing also creates a portable-PDB
+`.snupkg`; the PDB contains Source Link data for the repository commit. The primary packages keep
+empty dependency groups for .NET Standard 2.1.
+
 ## Host compatibility
 
 Core has no dependency on a specific host and can be called by any environment that can consume
@@ -33,14 +37,18 @@ Standard reference.
 ## Versioning
 
 The 0.1 line is pre-1.0. Breaking changes may occur in a later pre-1.0 release and should be stated
-explicitly in that release. Public API baselines in the package source prevent accidental surface
-changes during development; they do not create a 1.0 stability promise.
+explicitly in that release. The `PublicAPI.Shipped.txt` files are reviewed manifests that make
+surface changes visible in source review; the current projects do not run an analyzer against
+those files. SDK package validation runs during packing; once a stable package baseline exists, its
+version should become the compatibility comparison target. Neither mechanism creates a 1.0
+stability promise for the 0.x line.
 
 ## Build the declared source scope
 
 ```sh
 dotnet restore Flos.slnx
 dotnet build Flos.slnx -c Release --no-restore
+dotnet pack Flos.slnx -c Release --no-build
 ```
 
 The public solution contains only the two artifacts listed above.

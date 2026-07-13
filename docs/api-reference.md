@@ -16,16 +16,34 @@ documentation contains the exact contract for every member.
 | `NodeRef` | Identify one build-time node when declaring edges and associations |
 | `RuntimeBuild` | Hold a successful Runtime build and bind exact Schedule tokens |
 | `RuntimePlan`, `ModulePlan`, `SchedulePlan`, `NodePlan` | Inspect immutable compiled structure |
-| `BuildException`, `BuildError` | Report aggregated static composition errors |
+| `BuildException`, `BuildError`, `BuildErrorCodes` | Report aggregated static composition errors through stable codes and ID schemas |
 
 `Build()` is the validation and compilation boundary. `RuntimeBuild.Bind` uses the exact builder
 token and does not perform lookup by string or type.
+
+`BuildError.RelatedIds` uses the following positional schemas. `CyclePath` is empty except for cycle
+codes, where it repeats the first ID at the end to form a closed path.
+
+| `BuildErrorCodes` constant | `RelatedIds` positions |
+|---|---|
+| `DuplicateModuleId` | module ID |
+| `DuplicateScheduleId` | Schedule ID |
+| `DuplicateNodeId` | Schedule ID, node ID |
+| `InvalidModuleToken` | owner Module ID, foreign Module ID; or Schedule ID, node ID, foreign Module ID |
+| `ModuleCycle` | Module IDs in the cycle, without the closing repeat |
+| `InvalidNodeToken` | target Schedule ID; or target Schedule ID, referenced Schedule ID, referenced node ID |
+| `CrossScheduleNodeToken` | target Schedule ID, source Schedule ID, source node ID |
+| `ScheduleCycle` | Schedule ID followed by cycle node IDs, without the closing repeat |
+| `MissingCompletion` | Schedule ID |
+| `DuplicateCompletion` | Schedule ID |
+| `ConflictingNodeModuleAssociation` | Schedule ID, node ID, first Module ID, conflicting Module ID |
+| `DuplicateOwnership` | first owning Module ID, duplicate owning Module ID |
 
 ## Lifecycle and ownership
 
 | Type | Responsibility |
 |---|---|
-| `GameRuntime` | Start, stop, dispose, expose the compiled plan, and publish the first Runtime fault |
+| `GameRuntime` | Start, request or join shutdown, dispose, expose the compiled plan, and publish the first Runtime fault |
 | `ModuleStartContext` | Transfer ownership of resources created during Module startup |
 | `ModuleOperations` | Admit and observe Runtime-owned asynchronous operations |
 | `LifecycleStartException` | Preserve the startup failure and ordered rollback failures |
@@ -39,6 +57,7 @@ resources are registered through the corresponding `ModuleStartContext` methods.
 | Type | Responsibility |
 |---|---|
 | `ScheduleHandle<TInput,TOutput>` | Execute one compiled Schedule synchronously |
+| `ScheduleStep<TInput>` | Define a synchronous node through a read-only `in` input parameter |
 | `RunOutcome<TOutput>` | Discriminate completed output from a Runtime fault |
 | `CompletedRun<TOutput>` | Carry Schedule ID, committed sequence, and project output |
 | `RuntimeFault` | Preserve the first committed execution or managed-operation fault |
@@ -52,7 +71,7 @@ Core returns only the `Completed` and `Faulted` outcome arms. The default result
 | Type | Responsibility |
 |---|---|
 | `BoundedInbox<T>` | Accept bounded multi-producer writes and detach batches for one consumer |
-| `InboxBatch<T>` | Provide a synchronous lease over one detached batch |
+| `InboxBatch<T>`, `InboxBatchReader<T>` | Provide a synchronous zero-copy read lease over one detached batch |
 | `InboxWriteResult` | Report accepted, full, or closed writes |
 | `FixedStepAccumulator` | Track due whole steps and remainder using a host-supplied duration |
 
@@ -62,7 +81,7 @@ Core returns only the `Completed` and `Faulted` outcome arms. The default result
 |---|---|
 | `RuntimeDiagnostics` | Capture a frozen best-effort view of dynamic Runtime state |
 | `INodeProbe` | Observe real compiled node boundaries synchronously |
-| `ExecutionStep`, `ExecutionStepKind` | Identify a tracked execution location |
+| `ExecutionLocation`, `ExecutionStepKind` | Identify a tracked execution location |
 | `OutstandingOperation` | Describe one accepted managed operation in diagnostics |
 
 Observation is part of Core's neutral contract. Core does not read a clock or require a separate

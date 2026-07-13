@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -90,7 +91,7 @@ public readonly struct RunOutcome<TOutput>
     /// <summary>Attempts to read the cached-fault arm.</summary>
     /// <param name="fault">The cached Runtime fault, or null when false.</param>
     /// <returns>True only when <see cref="Status"/> is <see cref="RunStatus.Faulted"/>.</returns>
-    public bool TryGetFault(out RuntimeFault fault)
+    public bool TryGetFault([MaybeNullWhen(false)] out RuntimeFault fault)
     {
         if (Status == RunStatus.Faulted)
         {
@@ -287,7 +288,7 @@ public sealed partial class GameRuntime
 
             try
             {
-                ((Action<TInput>)step)(input);
+                ((ScheduleStep<TInput>)step)(in input);
             }
             catch (Exception error)
             {
@@ -304,7 +305,7 @@ public sealed partial class GameRuntime
         TOutput output;
         try
         {
-            output = ((Func<TOutput>)compiled.OutputFactory)();
+            output = ((Func<TOutput>)compiled.OutputFactory!)();
         }
         catch (Exception error)
         {
@@ -362,7 +363,7 @@ public sealed partial class GameRuntime
             {
                 try
                 {
-                    ((Action<TInput>)step)(input);
+                    ((ScheduleStep<TInput>)step)(in input);
                 }
                 catch (Exception error)
                 {
@@ -423,7 +424,7 @@ public sealed partial class GameRuntime
         {
             // Output factories participate in Core tracking but deliberately have no probe
             // boundary, because INodeProbe observes only the compiled node array.
-            output = ((Func<TOutput>)compiled.OutputFactory)();
+            output = ((Func<TOutput>)compiled.OutputFactory!)();
         }
         catch (Exception error)
         {

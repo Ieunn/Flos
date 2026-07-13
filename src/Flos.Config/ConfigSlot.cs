@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 
 namespace Flos.Config
@@ -148,7 +149,7 @@ namespace Flos.Config
         /// The caller designates a single writer. Stage may run concurrently. A proposal whose
         /// CAS occurs after this method's detach remains pending for the next boundary.
         /// </remarks>
-        public bool TryApplyLatest(out ConfigChange<T> change)
+        public bool TryApplyLatest([MaybeNullWhen(false)] out ConfigChange<T> change)
         {
             if (Interlocked.CompareExchange(ref _applyInProgress, 1, 0) != 0)
             {

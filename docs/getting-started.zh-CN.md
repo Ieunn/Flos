@@ -41,9 +41,9 @@ int position = 0;
 bool interactionOccurred = false;
 
 StandardLogicLayout<TurnInput> layout = turn.UseStandardLogicLayout();
-layout.Ingest("input.reset", _ => interactionOccurred = false);
-layout.Simulate("movement.apply", input => position += input.Movement);
-layout.Simulate("interaction.apply", input =>
+layout.Ingest("input.reset", (in TurnInput _) => interactionOccurred = false);
+layout.Simulate("movement.apply", (in TurnInput input) => position += input.Movement);
+layout.Simulate("interaction.apply", (in TurnInput input) =>
 {
     interactionOccurred = input.Interact;
 });
@@ -52,6 +52,10 @@ turn.CompleteWith(() => new TurnOutput(position, interactionOccurred));
 
 需要自定义有向无环图时，可以使用 `Add`、`Anchor` 和 `AddEdge`。节点注册顺序不会自动形成
 依赖关系；需要先后约束的节点必须声明边。
+
+`ScheduleStep<TInput>` 通过只读引用传递输入。lambda 需要声明参数类型和 `in` 修饰符，参数带
+`in` 的普通方法可以直接作为方法组注册。C# 会拒绝该签名的异步实现，使一次调用完整停留在宿主
+发起的同步边界内。
 
 ## 构建与绑定
 
@@ -64,8 +68,10 @@ GameRuntime runtime = build.Runtime;
 ScheduleHandle<TurnInput, TurnOutput> handle = build.Bind(turn);
 ```
 
-标识符无效、依赖图成环、缺少输出工厂、混用其他构建器对象和所有权声明错误，会集中记录在
-`BuildException.Errors` 中。构建失败时不会转移资源所有权。
+标识符为 null 或空字符串时，声明调用分别抛出 `ArgumentNullException` 或
+`ArgumentException`。重复标识符、依赖图成环、缺少输出工厂、混用其他构建器对象、关联冲突和
+重复所有权需要查看完整组合，会集中记录在 `BuildException.Errors` 中。资源所有权在构建成功后
+才发生转移。
 
 ## 启动、执行与关闭
 
@@ -81,7 +87,7 @@ try
     {
         Present(completed.Output);
     }
-    else if (outcome.TryGetFault(out RuntimeFault fault))
+    else if (outcome.TryGetFault(out RuntimeFault? fault))
     {
         ReportRuntimeFault(fault);
     }
@@ -94,6 +100,8 @@ finally
 
 `TryRun` 在调用线程上执行，所有节点和输出工厂结束后才会返回。宿主必须先检查执行结果，再使用
 其中的输出。节点抛出异常时，运行时会记录首个执行故障，本次调用不会产生已完成输出。
+该完成边界负责 Core 的输出发布与序号提交；此前已经写入的项目状态、配置和原生系统状态会继续
+保留。
 
 `GameRuntime` 采用一次性生命周期。静态组合需要变化时，应释放当前运行时，并重新构建实例。
 

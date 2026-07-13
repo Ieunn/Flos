@@ -1,5 +1,4 @@
-# Flos.Config 0.1 approved public API.
-# The declarations below are compared with assembly metadata.
+# Flos.Config 0.1 reviewed public API manifest.
 constructor Flos.Config.ConfigSlot`1<T>(T initialValue, System.Func`2<T,System.Collections.Generic.IReadOnlyList`1<Flos.Config.ConfigValidationIssue>> validator)
 constructor Flos.Config.ConfigValidationIssue(System.String path, System.String code, System.String message)
 enum-member Flos.Config.ConfigStageStatus.Accepted = 1

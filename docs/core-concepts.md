@@ -44,11 +44,18 @@ The successful build freezes all related builders. Structural changes require a 
 new Runtime. This keeps runtime execution free from graph discovery and string-based service
 lookup.
 
+When a borrowed `INodeProbe` is configured, a successful build freezes the tree and calls
+`OnAttached` with the completed `RuntimePlan` before returning. Probe exceptions are isolated and
+disable that probe. Build performs no Schedule, lifecycle, I/O, clock, or task work; probe
+attachment is its single user callback.
+
 ## Project objects remain ordinary C# objects
 
-Nodes are delegates registered at the composition root. Domain objects do not need a Flos base
-class, attribute, proxy, or reflection-based registration mechanism. Projects can isolate engine
-or platform types at their chosen boundary while keeping portable rules in plain C#.
+Nodes are `ScheduleStep<TInput>` delegates registered at the composition root. Their `in` input
+parameter is read-only and cannot be implemented by a C# `async` method or lambda. Domain objects
+do not need a Flos base class, attribute, proxy, or reflection-based registration mechanism.
+Projects can isolate engine or platform types at their chosen boundary while keeping portable
+rules in plain C#.
 
 Flos does not supply a dependency-injection container, service locator, global Runtime singleton,
 event bus, entity model, serializer, renderer, or networking stack. A project may select separate
@@ -65,6 +72,10 @@ Flos treats an output as an opaque project value. It does not copy, freeze, pool
 value's lifetime. If an output references storage that a later invocation reuses, the host must
 consume or copy it before the next call.
 
+The commit point controls the outcome and Schedule sequence. Project memory, a configuration
+publication, and effects already sent to native systems keep their own semantics when a later node
+or output factory fails.
+
 ## Ownership is explicit
 
 Modules can transfer ownership of prebuilt resources during composition and of newly created
@@ -73,6 +84,11 @@ the correct lifecycle boundary. The same object reference cannot be owned twice 
 
 Resources owned by the host stay outside this mechanism. This distinction prevents both parties
 from assuming that the other will perform cleanup.
+
+Runtime replacement is an explicit host operation: build and start the new composition, switch the
+host boundary, then dispose the old one according to project policy. `ConfigSlot<T>` provides live
+publication for decoded immutable data. In-place code reload and mutation of a built topology are
+outside the 0.1 contracts.
 
 The next chapter, [Runtime and execution](runtime-execution.md), describes the lifecycle and
 invocation rules in detail.

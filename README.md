@@ -47,7 +47,7 @@ var builder = new RuntimeBuilder();
 ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
 
 int total = 0;
-score.Add("score.add", value => total += value);
+score.Add("score.add", (in int value) => total += value);
 score.CompleteWith(() => total);
 
 RuntimeBuild build = builder.Build();
@@ -62,7 +62,7 @@ try
     {
         Console.WriteLine(completed.Output);
     }
-    else if (outcome.TryGetFault(out RuntimeFault fault))
+    else if (outcome.TryGetFault(out RuntimeFault? fault))
     {
         Console.Error.WriteLine(fault.Exception);
     }
@@ -73,9 +73,10 @@ finally
 }
 ```
 
-The host calls `TryRun`; Flos never installs or drives a loop. Schedule nodes complete
-synchronously. Work that completes asynchronously can publish a result to a `BoundedInbox<T>` for
-a later invocation.
+The host calls `TryRun`; Flos never installs or drives a loop. Schedule nodes use
+`ScheduleStep<TInput>`, whose read-only `in` parameter makes an `async` implementation invalid C#.
+Long-running work belongs to `ModuleOperations` or a host facility, and its immutable results can
+enter a later invocation through `BoundedInbox<T>`.
 
 ## Documentation
 

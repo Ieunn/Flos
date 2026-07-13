@@ -241,9 +241,8 @@ public sealed partial class GameRuntime
                  moduleIndex < compiledModules.Length;
                  moduleIndex++)
             {
-                int count = compiledModules[moduleIndex]
-                    .Operations
-                    .OutstandingCountUnderLock;
+                ModuleOperations? moduleOperations = compiledModules[moduleIndex].Operations;
+                int count = moduleOperations?.OutstandingCountUnderLock ?? 0;
                 operationCount = checked(operationCount + count);
             }
 
@@ -255,7 +254,7 @@ public sealed partial class GameRuntime
                  moduleIndex < compiledModules.Length;
                  moduleIndex++)
             {
-                compiledModules[moduleIndex].Operations.CopyOutstandingUnderLock(
+                compiledModules[moduleIndex].Operations?.CopyOutstandingUnderLock(
                     reservations,
                     ref reservationIndex);
             }
