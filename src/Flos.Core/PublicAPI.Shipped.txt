@@ -1,0 +1,201 @@
+# Flos.Core 0.1 approved public API. The declarations below are compared with assembly metadata.
+type Flos.BoundedInbox<T> sealed class implements System.IDisposable
+  constructor Flos.BoundedInbox<T>(System.Int32 capacity)
+  method System.Boolean Close()
+  method Flos.InboxBatch<T> DetachAll()
+  method System.Void Dispose()
+  method Flos.InboxWriteResult TryWrite(T item)
+  property System.Int32 Capacity { get; }
+  property System.Boolean IsClosed { get; }
+type Flos.BuildError sealed class
+  property System.String Code { get; }
+  property System.Collections.Generic.IReadOnlyList<System.String> CyclePath { get; }
+  property System.Collections.Generic.IReadOnlyList<System.String> RelatedIds { get; }
+type Flos.BuildException sealed class : System.Exception
+  property System.Collections.Generic.IReadOnlyList<Flos.BuildError> Errors { get; }
+type Flos.CompletedRun<TOutput> readonly struct
+  property TOutput Output { get; }
+  property Flos.ScheduleId ScheduleId { get; }
+  property System.Int64 Sequence { get; }
+type Flos.ExecutionLocation readonly struct
+  property Flos.ExecutionStepKind Kind { get; }
+  property System.Nullable<System.Int32> NodeIndex { get; }
+  property System.Int32 ScheduleIndex { get; }
+  property System.Int64 Sequence { get; }
+type Flos.ExecutionStepKind enum : System.Byte
+  field Flos.ExecutionStepKind Node = 0
+  field Flos.ExecutionStepKind OutputFactory = 1
+type Flos.ExecutionThreadPolicy enum : System.Byte
+  field Flos.ExecutionThreadPolicy BindOnFirstRun = 0
+  field Flos.ExecutionThreadPolicy SerializedAnyThread = 1
+type Flos.FixedStepAccumulator sealed class
+  constructor Flos.FixedStepAccumulator(System.TimeSpan step)
+  method System.Void Add(System.TimeSpan elapsed)
+  method System.Void ConsumeOne()
+  method System.Int64 DiscardWholeSteps()
+  method System.Void Reset()
+  property System.TimeSpan Backlog { get; }
+  property System.TimeSpan Remainder { get; }
+  property System.Double RemainderRatio { get; }
+  property System.TimeSpan Step { get; }
+  property System.Int64 WholeStepsDue { get; }
+type Flos.GameRuntime sealed class implements System.IAsyncDisposable
+  method System.Threading.Tasks.ValueTask DisposeAsync()
+  method Flos.RuntimeDiagnostics GetDiagnostics()
+  method System.Threading.Tasks.Task StartAsync(System.Threading.CancellationToken startupCancellation)
+  method System.Threading.Tasks.Task StopAsync()
+  property Flos.RuntimePlan Plan { get; }
+  property System.Threading.Tasks.Task<Flos.RuntimeFault> WhenFaulted { get; }
+type Flos.INodeProbe interface
+  method System.Void OnAttached(Flos.RuntimePlan plan)
+  method System.Void OnNodeBoundary(in Flos.NodeBoundary boundary)
+type Flos.InboxBatch<T> ref struct
+  method System.Void Dispose()
+  property System.Int32 Count { get; }
+  property System.ReadOnlySpan<T> Items { get; }
+type Flos.InboxWriteResult enum : System.Byte
+  field Flos.InboxWriteResult Accepted = 0
+  field Flos.InboxWriteResult Closed = 2
+  field Flos.InboxWriteResult Full = 1
+type Flos.LifecycleStartException sealed class : System.Exception
+  property System.Exception PrimaryException { get; }
+  property System.Collections.Generic.IReadOnlyList<System.Exception> RollbackExceptions { get; }
+type Flos.ModuleBuilder sealed class
+  method Flos.ModuleBuilder DependsOn(Flos.ModuleBuilder dependency)
+  method Flos.ModuleBuilder OnStart(Flos.ModuleStartHook hook)
+  method Flos.ModuleBuilder OnStop(Flos.ModuleStopHook hook)
+  method T Own<T>(T prebuilt) where T : class, System.IDisposable
+  method T OwnAsync<T>(T prebuilt) where T : class, System.IAsyncDisposable
+type Flos.ModuleOperations sealed class
+  method System.Boolean TryStart(System.String operationId, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task> operation)
+  property System.Int32 OutstandingCount { get; }
+  property System.Threading.CancellationToken Stopping { get; }
+type Flos.ModulePlan sealed class
+  property System.Collections.Generic.IReadOnlyList<System.Int32> DependencyIndices { get; }
+  property System.String Id { get; }
+type Flos.ModuleStartContext sealed class
+  method T Own<T>(T created) where T : class, System.IDisposable
+  method T OwnAsync<T>(T created) where T : class, System.IAsyncDisposable
+  property Flos.ModuleOperations Operations { get; }
+type Flos.ModuleStartHook sealed class : System.MulticastDelegate
+  constructor Flos.ModuleStartHook(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(Flos.ModuleStartContext context, System.Threading.CancellationToken startupCancellation, System.AsyncCallback callback, System.Object object)
+  method System.Threading.Tasks.ValueTask EndInvoke(System.IAsyncResult result)
+  method System.Threading.Tasks.ValueTask Invoke(Flos.ModuleStartContext context, System.Threading.CancellationToken startupCancellation)
+type Flos.ModuleStopHook sealed class : System.MulticastDelegate
+  constructor Flos.ModuleStopHook(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(System.AsyncCallback callback, System.Object object)
+  method System.Threading.Tasks.ValueTask EndInvoke(System.IAsyncResult result)
+  method System.Threading.Tasks.ValueTask Invoke()
+type Flos.NodeBoundary readonly struct
+  property Flos.NodeBoundaryKind Kind { get; }
+  property System.Int32 NodeIndex { get; }
+  property System.Int32 ScheduleIndex { get; }
+  property System.Int64 Sequence { get; }
+type Flos.NodeBoundaryKind enum : System.Byte
+  field Flos.NodeBoundaryKind Completed = 1
+  field Flos.NodeBoundaryKind Entered = 0
+  field Flos.NodeBoundaryKind Faulted = 2
+type Flos.NodePlan sealed class
+  property System.String Id { get; }
+  property System.Nullable<System.Int32> ModuleIndex { get; }
+type Flos.NodeRef readonly struct
+type Flos.OutstandingOperation readonly struct
+  property System.String ModuleId { get; }
+  property System.String OperationId { get; }
+type Flos.RunOutcome<TOutput> readonly struct
+  method System.Boolean TryGetCompleted(out Flos.CompletedRun<TOutput> completed)
+  method System.Boolean TryGetFault(out Flos.RuntimeFault fault)
+  property Flos.RunStatus Status { get; }
+type Flos.RunStatus enum : System.Byte
+  field Flos.RunStatus Completed = 1
+  field Flos.RunStatus Faulted = 2
+  field Flos.RunStatus Invalid = 0
+type Flos.RuntimeBuild sealed class
+  method Flos.ScheduleHandle<TInput, TOutput> Bind<TInput, TOutput>(Flos.ScheduleBuilder<TInput, TOutput> schedule)
+  property Flos.GameRuntime Runtime { get; }
+type Flos.RuntimeBuilder sealed class
+  constructor Flos.RuntimeBuilder()
+  method Flos.RuntimeBuild Build()
+  method Flos.RuntimeBuilder EnableNodeTracking()
+  method Flos.ModuleBuilder Module(System.String id)
+  method Flos.ScheduleBuilder<TInput, TOutput> Schedule<TInput, TOutput>(System.String id)
+  method Flos.RuntimeBuilder UseExecutionThreadPolicy(Flos.ExecutionThreadPolicy policy)
+  method Flos.RuntimeBuilder UseNodeProbe(Flos.INodeProbe probe)
+type Flos.RuntimeDiagnostics sealed class
+  property System.Nullable<Flos.ExecutionLocation> ActiveLocation { get; }
+  property System.Boolean IsNodeTrackingEnabled { get; }
+  property System.Nullable<Flos.ExecutionLocation> LastCompletedLocation { get; }
+  property System.Nullable<Flos.ExecutionLocation> LastEnteredLocation { get; }
+  property Flos.RuntimeFault LastFault { get; }
+  property System.Exception NodeProbeError { get; }
+  property System.Collections.Generic.IReadOnlyList<Flos.OutstandingOperation> Operations { get; }
+  property System.Collections.Generic.IReadOnlyList<Flos.ScheduleStatus> Schedules { get; }
+  property Flos.RuntimeState State { get; }
+  property System.Int64 VersionAfter { get; }
+  property System.Int64 VersionBefore { get; }
+type Flos.RuntimeFault sealed class
+  property System.Nullable<System.Int64> AttemptedSequence { get; }
+  property System.Exception Exception { get; }
+  property Flos.RuntimeFaultKind Kind { get; }
+  property System.Nullable<System.Int64> LastCompletedSequence { get; }
+  property System.String ModuleId { get; }
+  property System.String NodeId { get; }
+  property System.String OperationId { get; }
+  property System.Nullable<Flos.ScheduleId> ScheduleId { get; }
+type Flos.RuntimeFaultKind enum : System.Byte
+  field Flos.RuntimeFaultKind BackgroundOperation = 2
+  field Flos.RuntimeFaultKind ScheduleNode = 0
+  field Flos.RuntimeFaultKind ScheduleOutputFactory = 1
+type Flos.RuntimePlan sealed class
+  property System.Collections.Generic.IReadOnlyList<Flos.ModulePlan> Modules { get; }
+  property System.Collections.Generic.IReadOnlyList<Flos.SchedulePlan> Schedules { get; }
+type Flos.RuntimeState enum : System.Byte
+  field Flos.RuntimeState Disposed = 6
+  field Flos.RuntimeState Faulted = 3
+  field Flos.RuntimeState Ready = 0
+  field Flos.RuntimeState Running = 2
+  field Flos.RuntimeState Starting = 1
+  field Flos.RuntimeState Stopped = 5
+  field Flos.RuntimeState Stopping = 4
+type Flos.ScheduleBuilder<TInput, TOutput> sealed class
+  method Flos.NodeRef Add(System.String id, System.Action<TInput> step)
+  method System.Void AddEdge(Flos.NodeRef before, Flos.NodeRef after)
+  method Flos.NodeRef Anchor(System.String id)
+  method System.Void AssociateWithModule(Flos.NodeRef node, Flos.ModuleBuilder module)
+  method System.Void CompleteWith(System.Func<TOutput> outputFactory)
+  method Flos.StandardLogicLayout<TInput> UseStandardLogicLayout()
+type Flos.ScheduleEdge readonly struct
+  property System.Int32 AfterNodeIndex { get; }
+  property System.Int32 BeforeNodeIndex { get; }
+type Flos.ScheduleHandle<TInput, TOutput> sealed class
+  method Flos.RunOutcome<TOutput> TryRun(TInput input)
+type Flos.ScheduleId readonly struct implements System.IEquatable<Flos.ScheduleId>
+  constructor Flos.ScheduleId(System.String value)
+  method System.Boolean Equals(Flos.ScheduleId other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  static operator System.Boolean op_Equality(Flos.ScheduleId left, Flos.ScheduleId right)
+  static operator System.Boolean op_Inequality(Flos.ScheduleId left, Flos.ScheduleId right)
+  property System.String Value { get; }
+type Flos.SchedulePlan sealed class
+  property System.Collections.Generic.IReadOnlyList<Flos.ScheduleEdge> Edges { get; }
+  property Flos.ScheduleId Id { get; }
+  property System.Type InputType { get; }
+  property System.Collections.Generic.IReadOnlyList<Flos.NodePlan> Nodes { get; }
+  property System.Type OutputType { get; }
+type Flos.ScheduleStatus readonly struct
+  property System.Int64 LastCompletedSequence { get; }
+  property System.Int32 ScheduleIndex { get; }
+type Flos.StandardLogicLayout<TInput> sealed class
+  method Flos.NodeRef Ingest(System.String id, System.Action<TInput> step)
+  method Flos.NodeRef Observe(System.String id, System.Action<TInput> step)
+  method Flos.NodeRef Simulate(System.String id, System.Action<TInput> step)
+type Flos.Unit readonly struct implements System.IEquatable<Flos.Unit>
+  method System.Boolean Equals(Flos.Unit other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Int32 GetHashCode()
+  static operator System.Boolean op_Equality(Flos.Unit left, Flos.Unit right)
+  static operator System.Boolean op_Inequality(Flos.Unit left, Flos.Unit right)
+  static property Flos.Unit Value { get; }

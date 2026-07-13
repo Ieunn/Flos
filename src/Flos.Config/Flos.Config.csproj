@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>Flos.Config</AssemblyName>
+    <RootNamespace>Flos.Config</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Flos.Config</PackageId>
+    <Description>Independent staged configuration publication primitives for Flos.</Description>
+  </PropertyGroup>
+</Project>

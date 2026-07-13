@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+*.cs text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.slnx text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+
+*.dll binary
+*.pdb binary
+*.nupkg binary

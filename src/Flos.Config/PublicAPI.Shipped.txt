@@ -1,0 +1,29 @@
+# Flos.Config 0.1 approved public API.
+# The declarations below are compared with assembly metadata.
+constructor Flos.Config.ConfigSlot`1<T>(T initialValue, System.Func`2<T,System.Collections.Generic.IReadOnlyList`1<Flos.Config.ConfigValidationIssue>> validator)
+constructor Flos.Config.ConfigValidationIssue(System.String path, System.String code, System.String message)
+enum-member Flos.Config.ConfigStageStatus.Accepted = 1
+enum-member Flos.Config.ConfigStageStatus.Rejected = 0
+enum-member Flos.Config.ConfigStageStatus.Superseded = 2
+method Flos.Config.ConfigSlot`1<T>.Stage(T candidate) : Flos.Config.ConfigStageResult
+method Flos.Config.ConfigSlot`1<T>.TryApplyLatest(out Flos.Config.ConfigChange`1<T> change) : System.Boolean
+property Flos.Config.ConfigChange`1<T>.Current : Flos.Config.ConfigSnapshot`1<T> { get; }
+property Flos.Config.ConfigChange`1<T>.Previous : Flos.Config.ConfigSnapshot`1<T> { get; }
+property Flos.Config.ConfigChange`1<T>.ProposalSequence : System.Int64 { get; }
+property Flos.Config.ConfigSlot`1<T>.Current : Flos.Config.ConfigSnapshot`1<T> { get; }
+property Flos.Config.ConfigSnapshot`1<T>.Revision : System.Int64 { get; }
+property Flos.Config.ConfigSnapshot`1<T>.Value : T { get; }
+property Flos.Config.ConfigStageResult.Issues : System.Collections.Generic.IReadOnlyList`1<Flos.Config.ConfigValidationIssue> { get; }
+property Flos.Config.ConfigStageResult.ProposalSequence : System.Int64 { get; }
+property Flos.Config.ConfigStageResult.Status : Flos.Config.ConfigStageStatus { get; }
+property Flos.Config.ConfigValidationException.Issues : System.Collections.Generic.IReadOnlyList`1<Flos.Config.ConfigValidationIssue> { get; }
+property Flos.Config.ConfigValidationIssue.Code : System.String { get; }
+property Flos.Config.ConfigValidationIssue.Message : System.String { get; }
+property Flos.Config.ConfigValidationIssue.Path : System.String { get; }
+type class Flos.Config.ConfigChange`1<T> sealed
+type class Flos.Config.ConfigSlot`1<T> sealed where T : class
+type class Flos.Config.ConfigSnapshot`1<T> sealed
+type class Flos.Config.ConfigStageResult sealed
+type class Flos.Config.ConfigValidationException sealed : System.ArgumentException
+type class Flos.Config.ConfigValidationIssue sealed
+type enum Flos.Config.ConfigStageStatus : System.Byte

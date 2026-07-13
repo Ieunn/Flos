@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>Flos.Core</AssemblyName>
+    <RootNamespace>Flos</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Flos.Core</PackageId>
+    <Description>Host-driven lifecycle and scheduling primitives for Flos.</Description>
+  </PropertyGroup>
+</Project>

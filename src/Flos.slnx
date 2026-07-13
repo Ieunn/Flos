@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Flos.Core/Flos.Core.csproj" />
+  <Project Path="Flos.Config/Flos.Config.csproj" />
+</Solution>

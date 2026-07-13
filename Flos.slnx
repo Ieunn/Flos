@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Flos.Core/Flos.Core.csproj" />
+    <Project Path="src/Flos.Config/Flos.Config.csproj" />
+  </Folder>
+</Solution>
