@@ -30,9 +30,23 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 GameConfig current = slot.CurrentValue;
 ```
 
+`Stage(candidate)` is the compact path for an already decoded value. If decoding is asynchronous,
+capture source order before the await:
+
+```csharp
+ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+GameConfig candidate = await DecodeAsync(sourceEvent);
+ConfigStageResult result = slot.Stage(proposal, candidate);
+```
+
+This prevents an older source event whose decoding finishes late from replacing a newer valid
+candidate. A successful staging result has `ConfigStageStatus.Staged`; invalid candidates are
+Rejected and older valid candidates can be Superseded.
+
 `Stage` runs the application validator on its caller, freezes the issue report, and preallocates
 the publication objects. `TryApplyLatest` invokes no user code and allocates no objects on its
-publish and no-pending paths. Configuration roots remain application-owned deeply immutable object
-graphs; the package does not decode files or clone roots.
+publish and no-pending paths. Configuration roots are reference types and remain
+application-owned deeply immutable object graphs; the package does not decode files or clone
+roots. `ConfigValidationIssue.Root` and `.At` provide concise factories for issue locations.
 
 Flos 0.1 is pre-1.0 and its public API may change in later 0.x releases.

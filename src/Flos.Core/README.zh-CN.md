@@ -8,39 +8,41 @@
 
 软件包以 .NET Standard 2.1 为目标框架，没有第三方运行时依赖。
 
-## 最小调度
+## 最小 Console 游戏循环
 
 ```csharp
-using System;
 using Flos;
 
 var builder = new RuntimeBuilder();
-ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
+var pong = new PongGame();
+var updateSpec = builder.Schedule<PongInput, PongFrame>("pong.update");
 
-score.Step("score.validate", static (in int value) =>
+updateSpec.Simulate("pong.step", pong.Step);
+updateSpec.CompleteWith(pong.Capture);
+
+await using var runtime = builder.Build();
+var update = runtime.Bind(updateSpec);
+await runtime.StartAsync();
+
+while (ShouldContinue())
 {
-    if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
-});
-score.SetOutput(static (in int value) => checked(value * 2));
-
-GameRuntime runtime = builder.Build();
-ScheduleHandle<int, int> handle = runtime.GetHandle(score);
-
-try
-{
-    await runtime.StartAsync();
-
-    RunResult<int> result = handle.Run(3);
-    if (result.TryGetOutput(out int output))
+    RunResult<PongFrame> result = update.Run(ReadInput());
+    if (result.TryGetCompleted(out CompletedRun<PongFrame> completed))
     {
-        Console.WriteLine(output);
+        Draw(completed.Output);
+    }
+    else if (result.TryGetFault(out RuntimeFault? fault))
+    {
+        Report(fault);
+        break;
     }
 }
-finally
-{
-    await runtime.DisposeAsync();
-}
 ```
+
+其中 `PongGame`、`PongInput`、`PongFrame`、输入与显示函数都是项目自己的普通 C# 代码。
+`PongGame.Step(in PongInput)` 更新普通 C# 状态，`PongGame.Capture()` 返回表现所需的快照。
+`Build()` 生成管理生命周期和资源的 Runtime，`Bind(updateSpec)` 生成执行句柄。宿主仍然拥有循环、
+输入和表现。简单与复杂项目使用完全相同的路径；规模扩大时只需增加 Module、Schedule 规格与句柄。
 
 `ScheduleStep<TInput>` 使用 `in` 参数，C# 会拒绝异步节点实现。由运行时持有的异步工作使用
 `ModuleOperations`，不可变结果可通过 `BoundedInbox<T>` 进入后续调用。

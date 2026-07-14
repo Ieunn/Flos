@@ -36,49 +36,48 @@ either path.
 
 ## Quick start
 
-The following program builds one Schedule, starts its Runtime, executes the Schedule once, and
-observes the completed output.
+A first experiment can be a console Pong loop. Game state stays in an ordinary object, one
+Schedule describes a tick, and the console application decides when each tick runs:
 
 ```csharp
-using System;
 using Flos;
 
+var pong = new PongGame();
 var builder = new RuntimeBuilder();
-ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
+var updateSpec =
+    builder.Schedule<PongInput, PongFrame>("pong.update");
 
-score.Step("score.validate", static (in int value) =>
+updateSpec.Simulate("pong.tick", pong.Tick);
+updateSpec.CompleteWith(pong.Capture);
+
+await using var runtime = builder.Build();
+var update = runtime.Bind(updateSpec);
+await runtime.StartAsync();
+
+while (!ShouldQuit()) // This is the host's loop.
 {
-    if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
-});
-score.SetOutput(static (in int value) => checked(value * 2));
-
-GameRuntime runtime = builder.Build();
-ScheduleHandle<int, int> handle = runtime.GetHandle(score);
-
-try
-{
-    await runtime.StartAsync();
-
-    RunResult<int> result = handle.Run(3);
-    if (result.TryGetOutput(out int output))
+    RunResult<PongFrame> result = update.Run(ReadInput());
+    if (result.TryGetCompleted(out CompletedRun<PongFrame> completed))
     {
-        Console.WriteLine(output);
+        Draw(completed.Output);
     }
     else if (result.TryGetFault(out RuntimeFault? fault))
     {
         Console.Error.WriteLine(fault.Exception);
+        break;
     }
-}
-finally
-{
-    await runtime.DisposeAsync();
 }
 ```
 
-The host calls `Run`; Flos never installs or drives a loop. Schedule nodes use
-`ScheduleStep<TInput>`, whose read-only `in` parameter makes an `async` implementation invalid C#.
-Long-running work belongs to `ModuleOperations` or a host facility, and its immutable results can
-enter a later invocation through `BoundedInbox<T>`.
+`PongGame`, `PongInput`, `PongFrame`, keyboard reading, and drawing are plain application code.
+The complete runnable version is in [Getting started](docs/getting-started.md). `Build()` compiles
+the complete composition, and `Bind(updateSpec)` turns the exact declaration token into its typed
+execution handle. Neither operation installs or drives a loop.
+
+Larger applications use these exact same steps; they only declare more Modules, Schedule specs,
+and bound handles. Schedule nodes remain synchronous; long-running work belongs to
+`ModuleOperations` or a host facility, and immutable results can enter a later invocation through
+`BoundedInbox<T>`.
 
 ## Documentation
 

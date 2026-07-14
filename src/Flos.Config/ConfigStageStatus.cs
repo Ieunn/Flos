@@ -13,10 +13,10 @@ namespace Flos.Config
         /// <summary>
         /// The valid proposal became the latest pending proposal.
         /// </summary>
-        Accepted = 1,
+        Staged = 1,
 
         /// <summary>
-        /// The proposal was valid, but a higher valid proposal sequence had already won.
+        /// The proposal was valid, but a higher valid proposal sequence was already staged.
         /// </summary>
         Superseded = 2,
     }

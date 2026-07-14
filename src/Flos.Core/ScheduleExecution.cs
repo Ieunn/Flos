@@ -12,8 +12,8 @@ public enum ExecutionThreadPolicy : byte
     /// <summary>The first successful admission binds every Handle to that managed thread.</summary>
     BindOnFirstRun = 0,
 
-    /// <summary>Sequential Invocations may run on different managed threads.</summary>
-    AnyThread = 1
+    /// <summary>Serialized Invocations may run on different managed threads.</summary>
+    SerializedAnyThread = 1
 }
 
 /// <summary>Identifies which value, if any, is carried by a Schedule run result.</summary>
@@ -29,49 +29,62 @@ public enum RunStatus : byte
     Faulted = 2
 }
 
-/// <summary>Discriminates a completed Schedule output from the Runtime's cached fault.</summary>
+/// <summary>Contains one Schedule output and the metadata committed with it.</summary>
+/// <typeparam name="TOutput">The project-defined opaque output type.</typeparam>
+public readonly struct CompletedRun<TOutput>
+{
+    internal CompletedRun(
+        ScheduleId scheduleId,
+        long sequence,
+        TOutput output)
+    {
+        ScheduleId = scheduleId;
+        Sequence = sequence;
+        Output = output;
+    }
+
+    /// <summary>Gets the Schedule whose invocation committed this output.</summary>
+    public ScheduleId ScheduleId { get; }
+
+    /// <summary>Gets the committed zero-based sequence.</summary>
+    public long Sequence { get; }
+
+    /// <summary>Gets the committed opaque output.</summary>
+    public TOutput Output { get; }
+}
+
+/// <summary>Discriminates a completed Schedule run from the Runtime's cached fault.</summary>
 /// <typeparam name="TOutput">The project-defined opaque output type.</typeparam>
 public readonly struct RunResult<TOutput>
 {
-    private readonly long _sequence;
-    private readonly TOutput _output;
+    private readonly CompletedRun<TOutput> _completed;
     private readonly RuntimeFault? _fault;
 
     private RunResult(
         RunStatus status,
-        ScheduleId scheduleId,
-        long sequence,
-        TOutput output,
+        CompletedRun<TOutput> completed,
         RuntimeFault? fault)
     {
         Status = status;
-        ScheduleId = scheduleId;
-        _sequence = sequence;
-        _output = output;
+        _completed = completed;
         _fault = fault;
     }
 
     /// <summary>Gets the active result arm; default is <see cref="RunStatus.Invalid"/>.</summary>
     public RunStatus Status { get; }
 
-    /// <summary>Gets the completed Schedule ID, or default for another status.</summary>
-    public ScheduleId ScheduleId { get; }
-
-    /// <summary>Gets the completed zero-based sequence, or -1 for another status.</summary>
-    public long Sequence => Status == RunStatus.Completed ? _sequence : -1;
-
-    /// <summary>Attempts to read the completed output arm.</summary>
-    /// <param name="output">The committed value, or default when false.</param>
+    /// <summary>Attempts to read the complete committed-run arm.</summary>
+    /// <param name="completed">The committed run, or default when false.</param>
     /// <returns>True only when <see cref="Status"/> is <see cref="RunStatus.Completed"/>.</returns>
-    public bool TryGetOutput([MaybeNullWhen(false)] out TOutput output)
+    public bool TryGetCompleted(out CompletedRun<TOutput> completed)
     {
         if (Status == RunStatus.Completed)
         {
-            output = _output;
+            completed = _completed;
             return true;
         }
 
-        output = default!;
+        completed = default;
         return false;
     }
 
@@ -96,17 +109,13 @@ public readonly struct RunResult<TOutput>
         TOutput output) =>
         new RunResult<TOutput>(
             RunStatus.Completed,
-            scheduleId,
-            sequence,
-            output,
+            new CompletedRun<TOutput>(scheduleId, sequence, output),
             fault: null);
 
     internal static RunResult<TOutput> FromFault(RuntimeFault fault) =>
         new RunResult<TOutput>(
             RunStatus.Faulted,
-            scheduleId: default,
-            sequence: -1,
-            output: default!,
+            completed: default,
             fault);
 }
 
@@ -137,6 +146,9 @@ public sealed class ScheduleHandle<TInput, TOutput>
     /// </exception>
     public RunResult<TOutput> Run(in TInput input) =>
         _runtime.RunSchedule(this, in input);
+
+    /// <summary>Gets the stable ID of this bound Schedule.</summary>
+    public ScheduleId Id => Plan.Id;
 
     internal CompiledSchedule Compiled { get; }
 

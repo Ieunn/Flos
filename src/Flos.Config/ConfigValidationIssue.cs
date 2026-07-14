@@ -55,6 +55,29 @@ namespace Flos.Config
         }
 
         /// <summary>
+        /// Creates an issue associated with the configuration root.
+        /// </summary>
+        /// <param name="code">The non-empty project-defined issue code.</param>
+        /// <param name="message">The non-empty human-readable issue message.</param>
+        /// <returns>A root-level validation issue.</returns>
+        public static ConfigValidationIssue Root(string code, string message)
+        {
+            return new ConfigValidationIssue(string.Empty, code, message);
+        }
+
+        /// <summary>
+        /// Creates an issue associated with a project-defined configuration path.
+        /// </summary>
+        /// <param name="path">The project-defined location of the issue.</param>
+        /// <param name="code">The non-empty project-defined issue code.</param>
+        /// <param name="message">The non-empty human-readable issue message.</param>
+        /// <returns>A validation issue at <paramref name="path"/>.</returns>
+        public static ConfigValidationIssue At(string path, string code, string message)
+        {
+            return new ConfigValidationIssue(path, code, message);
+        }
+
+        /// <summary>
         /// Gets the project-defined location, with an empty string representing the root.
         /// </summary>
         public string Path { get; }

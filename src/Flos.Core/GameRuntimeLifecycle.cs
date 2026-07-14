@@ -84,8 +84,9 @@ public sealed partial class GameRuntime : IAsyncDisposable
     /// <remarks>
     /// True linked-token cancellation with error-free rollback produces a canceled Task.
     /// Non-cancellation failure, or cancellation with rollback errors, produces a faulted
-    /// Task with <see cref="LifecycleStartException"/>. Hook exceptions never escape this
-    /// method entry synchronously.
+    /// Task with <see cref="LifecycleStartException"/>. The node probe attaches before any
+    /// Module starts; attach failures are isolated and recorded in diagnostics. Project
+    /// callback exceptions never escape this method entry synchronously.
     /// </remarks>
     /// <exception cref="ObjectDisposedException">The Runtime is disposed.</exception>
     /// <exception cref="InvalidOperationException">The one-shot Runtime is not Ready.</exception>
@@ -405,6 +406,19 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
         try
         {
+            lock (_lifecycleGate)
+            {
+                ThrowIfStartupCannotContinueUnderLock(startupCancellation);
+            }
+
+            AttachNodeProbe();
+
+            // A probe may request stop. Recheck before admitting the first Module hook.
+            lock (_lifecycleGate)
+            {
+                ThrowIfStartupCannotContinueUnderLock(startupCancellation);
+            }
+
             CompiledModule[] modules = Compiled.Modules;
             for (int moduleIndex = 0; moduleIndex < modules.Length; moduleIndex++)
             {

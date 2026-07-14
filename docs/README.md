@@ -13,7 +13,7 @@ not assume that a project starts with one kind of host or later changes to anoth
 
 | Chapter | Contents |
 |---|---|
-| [Getting started](getting-started.md) | Build, start, execute, and dispose a minimal Runtime |
+| [Getting started](getting-started.md) | Build and run a complete console Pong loop, then grow the composition |
 | [Core concepts](core-concepts.md) | Host control, composition, Modules, Schedules, and game state |
 | [Runtime and execution](runtime-execution.md) | Lifecycle, synchronous invocations, faults, concurrency, and fixed steps |
 | [Host integration](host-integration.md) | Connect any application loop or callback model to Flos |

@@ -117,6 +117,7 @@ public sealed partial class GameRuntime
             ? new NodeTrackingState()
             : null;
         _nodeProbe = compiled.NodeProbe;
+        compiled.NodeProbe = null;
         InitializeLifecycle();
     }
 
@@ -126,7 +127,7 @@ public sealed partial class GameRuntime
     /// <summary>Returns the stable typed Handle for a Schedule compiled by this Runtime.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="schedule"/> is null.</exception>
     /// <exception cref="ArgumentException">The Schedule belongs to another build.</exception>
-    public ScheduleHandle<TInput, TOutput> GetHandle<TInput, TOutput>(
+    public ScheduleHandle<TInput, TOutput> Bind<TInput, TOutput>(
         ScheduleBuilder<TInput, TOutput> schedule)
     {
         if (schedule is null)

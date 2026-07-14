@@ -32,7 +32,7 @@ static IReadOnlyList<ConfigValidationIssue> Validate(GameConfig value)
 
     if (value.MaximumHealth <= 0)
     {
-        issues.Add(new ConfigValidationIssue(
+        issues.Add(ConfigValidationIssue.At(
             "maximumHealth",
             "must-be-positive",
             "Maximum health must be greater than zero."));
@@ -40,7 +40,7 @@ static IReadOnlyList<ConfigValidationIssue> Validate(GameConfig value)
 
     if (value.DamagePerHit < 0)
     {
-        issues.Add(new ConfigValidationIssue(
+        issues.Add(ConfigValidationIssue.At(
             "damagePerHit",
             "must-be-nonnegative",
             "Damage cannot be negative."));
@@ -57,8 +57,10 @@ var slot = new ConfigSlot<GameConfig>(
 The initial value is validated synchronously. Ordinary validation issues produce a
 `ConfigValidationException`. An exception thrown by the validator itself propagates unchanged.
 
-Validators may run concurrently when different callers invoke `Stage`, so the validator must be
-thread-safe and free of shared mutable side effects.
+`ConfigSlot<T>` requires a reference-type root. Validators may run concurrently when different
+callers invoke `Stage`, so the validator must be thread-safe and free of shared mutable side
+effects. `ConfigValidationIssue.At(path, code, message)` describes a field or nested path;
+`ConfigValidationIssue.Root(code, message)` avoids a magic empty path for a root-level issue.
 
 ## Stage from producers
 
@@ -67,7 +69,7 @@ ConfigStageResult result = slot.Stage(candidate);
 
 switch (result.Status)
 {
-    case ConfigStageStatus.Accepted:
+    case ConfigStageStatus.Staged:
         break;
     case ConfigStageStatus.Superseded:
         break;
@@ -77,9 +79,32 @@ switch (result.Status)
 }
 ```
 
-Each call receives a monotonically increasing proposal sequence before validation. A slower old
-proposal cannot replace a newer valid proposal that finishes first. A rejected proposal does not
-remove an already pending valid value. A null candidate is rejected before sequence allocation.
+For an already decoded candidate, `Stage(candidate)` allocates a monotonically increasing proposal
+sequence, validates on the caller, and attempts to make a valid candidate pending. A rejected
+proposal does not remove an already pending valid value. A null candidate throws
+`ArgumentNullException`; validation issues produce a Rejected result.
+
+When decoding or loading is asynchronous, allocate the sequence when the source event arrives—not
+when its decoding happens to finish:
+
+```csharp
+async Task DecodeAndStageAsync(ConfigSlot<GameConfig> slot, SourceEvent sourceEvent)
+{
+    ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+    GameConfig candidate = await DecodeAsync(sourceEvent);
+
+    ConfigStageResult result = slot.Stage(proposal, candidate);
+    if (result.Status == ConfigStageStatus.Rejected)
+    {
+        Report(result.Issues);
+    }
+}
+```
+
+The token preserves source arrival order across the asynchronous gap. If event 2 finishes decoding
+and stages a valid candidate before event 1, the later attempt to stage event 1 is Superseded. If
+event 2 is invalid, it does not prevent the older valid candidate from becoming pending; the rule
+is latest-valid-wins. A token is valid only for the slot that created it.
 
 ## Apply from one authoritative writer
 

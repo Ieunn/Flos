@@ -31,14 +31,21 @@ Flos 在项目对象外围建立一层小型执行边界，明确生命周期、
 
 应用程序组合对象图时，构建器负责收集声明。`Build()` 统一验证并编译完整静态结构。构建结果
 是拥有已编译实例的 `GameRuntime`；它公开可供检查的不可变 `RuntimePlan`，并通过
-`GameRuntime.GetHandle` 返回强类型调度句柄。
+`GameRuntime.Bind` 从原有调度规格返回强类型句柄。简单与复杂项目都使用“声明规格、Build、Bind、
+Start、Run”这一条路径；复杂组合只会增加 Module、Schedule 规格和句柄，不需要特殊入口。
 
 构建成功后，相关令牌全部冻结并清除载荷引用。结构变化需要使用新构建器创建新运行时。执行阶段
 不再发现依赖图，也不通过字符串查找服务；保留构建器也不会额外保留全部委托与自有资源。
 
-配置借用的 `INodeProbe` 后，成功构建会先冻结构建树，再以完整 `RuntimePlan` 调用
-`OnAttached`，随后返回结果。探针异常会被隔离，并使该探针停止工作。Build 不执行调度、生命周期、
-I/O、时钟或任务逻辑；探针附加是成功构建期间唯一的用户回调。
+模块依赖使用 `ModuleBuilder` token，节点边使用 `ScheduleNode` token，节点与模块关联也直接传递
+这些声明对象。字符串 ID 因而只承担稳定身份、计划、诊断和错误报告，不参与关系回查。需要跨宿主
+边界共享调度身份时，可以集中声明 `static readonly ScheduleId`，使用强类型 `Schedule` 重载注册，
+并从绑定后的 `ScheduleHandle.Id` 读取同一身份。
+
+配置借用的 `INodeProbe` 后，Build 只冻结和编译结构，不调用任何项目代码。首次被接受的
+`StartAsync` 进入 `Starting` 后，会在模块启动和任何节点边界之前，以完整 `RuntimePlan` 调用
+`OnAttached`。探针异常会被隔离，并使该探针停止工作。若 Runtime 仍处于 `Ready` 就被直接释放，
+探针不会附加。
 
 ## 项目对象保持普通 C# 形式
 
@@ -51,9 +58,10 @@ Flos 不提供依赖注入容器、服务定位器、全局运行时单例、事
 
 ## 已完成输出是提交边界
 
-一次调度调用接收一个强类型输入，并使用一个 `ScheduleOutput<TInput,TOutput>` 生成结果。全部步骤
-结束后，输出工厂才会以只读引用接收同一输入并执行。`Status == Completed` 的 `RunResult<T>` 表示宿主可观察到
-的成功提交点。执行发生故障时，Flos 返回已经记录的 `RuntimeFault`，本次调用不会创建已完成输出。
+一次调度调用接收一个强类型输入，并使用一个 `ScheduleOutput<TInput,TOutput>` 或输入无关的
+`Func<TOutput>` 生成结果。全部步骤结束后，输出工厂才会执行。`RunResult<T>` 通过
+`TryGetCompleted` 返回一份 `CompletedRun<T>`；其中输出、调度 ID 与序号共同表示宿主可观察到的
+成功提交点。执行发生故障时，Flos 返回已经记录的 `RuntimeFault`，本次调用不会创建已完成输出。
 
 Flos 将输出视为项目值，不会复制、冻结、池化或延长其生命周期。输出引用的存储区若会在下一次
 调用中复用，宿主必须在再次调用前完成消费或复制。

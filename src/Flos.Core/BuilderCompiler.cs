@@ -51,12 +51,11 @@ internal static class BuilderCompiler
                 root.NodeProbe,
                 buildToken));
 
-        // Freeze before invoking borrowed probe code so a callback closed over this builder
-        // cannot mutate the already compiled Plan. Callback failure is isolated by Runtime.
+        // A successful Build only freezes declarations and transfers compiled ownership.
+        // Project callbacks begin at the explicit Start boundary.
         root.Freeze(buildToken);
         try
         {
-            runtime.AttachNodeProbe();
             return runtime;
         }
         finally

@@ -64,10 +64,10 @@ public sealed class BoundedInbox<T> : IDisposable
     /// <summary>Gets whether writes have been closed, including by disposal.</summary>
     public bool IsClosed => Volatile.Read(ref _isClosed);
 
-    /// <summary>Appends an item synchronously without waiting for capacity to become free.</summary>
+    /// <summary>Tries to append an item synchronously without waiting for capacity to become free.</summary>
     /// <param name="item">The item to append.</param>
     /// <returns>The accepted, full, or closed data result.</returns>
-    public InboxWriteResult Write(T item)
+    public InboxWriteResult TryWrite(T item)
     {
         lock (_gate)
         {

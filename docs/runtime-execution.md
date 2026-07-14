@@ -11,6 +11,11 @@ A newly built Runtime begins in `Ready`. `StartAsync` starts Modules in compiled
 If startup fails or shutdown is requested during startup, the Runtime rolls back every Module that
 reached the corresponding cleanup boundary. A successful startup enters `Running`.
 
+If an `INodeProbe` was configured, an accepted `StartAsync` invokes its `OnAttached` callback while
+the Runtime is Starting, before any Module start hook or node boundary. A probe callback failure is
+isolated and disables that probe; it does not fail startup. Disposing a Runtime directly from Ready
+does not attach the probe.
+
 `RequestStop` closes new execution and operation admission and initiates cleanup without joining
 it. `StopAsync` requests the same transition and waits for accepted work, reverse-order Module
 shutdown, and owned-resource release. `DisposeAsync` performs the required stop work and ends in
@@ -20,7 +25,8 @@ For each Module, cleanup seals and cancels `ModuleOperations`, invokes the stop 
 that started successfully, joins every accepted operation, and releases resources in last-in,
 first-out order. Modules are visited in reverse compiled dependency order. Individual failures are
 collected while the remaining cleanup continues. Terminal cleanup also releases internal
-references to hooks, node targets, output factories, resources, probes, and cancellation sources.
+references to hooks, node targets, completion factories, resources, probes, and cancellation
+sources.
 
 An external stop request may arrive while an invocation is active; it closes admission and waits
 for that invocation boundary before cleanup. Schedule nodes and Runtime-owned hooks, operation
@@ -70,15 +76,15 @@ host coroutine/awaitable facility or `ModuleOperations`; results return through 
 input boundary. Jobs needed by the current invocation must be joined before the node returns.
 
 The default `BindOnFirstRun` policy binds successful execution to the managed thread that wins the
-first admission. `AnyThread` allows later sequential invocations on different managed
+first admission. `SerializedAnyThread` allows later sequential invocations on different managed
 threads. It does not make project objects thread-safe and does not permit concurrent or reentrant
 execution.
 
-An invocation returns a flat `RunResult<TOutput>`:
+An invocation returns a discriminated `RunResult<TOutput>`:
 
 | Status | Meaning |
 |---|---|
-| `Completed` | Every node and the output factory completed; `TryGetOutput` returns the output and `ScheduleId`/`Sequence` identify the commit |
+| `Completed` | Every node and the completion factory completed; `TryGetCompleted` yields a `CompletedRun<TOutput>` containing `Output`, `ScheduleId`, and `Sequence` |
 | `Faulted` | The Runtime already has a first fault from Schedule execution or an accepted operation; the result carries that cached `RuntimeFault` |
 | `Invalid` | The default value of the result struct; Core does not return this status |
 
@@ -113,8 +119,8 @@ parsing contract.
 ## Bounded cross-thread handoff
 
 `BoundedInbox<T>` accepts writes from multiple producers and provides detached batches to one
-consumer. `Write` reports `Accepted`, `Full`, or `Closed`; it never waits for capacity, though it
-may briefly wait for the inbox's internal synchronization. The
+consumer. `TryWrite` reports `Accepted`, `Full`, or `Closed`; it never waits for capacity to become
+free, though it may briefly wait for the inbox's internal synchronization. The
 consumer calls `DetachAll`, processes the returned `InboxBatch<T>` synchronously, and disposes the
 batch before detaching another.
 

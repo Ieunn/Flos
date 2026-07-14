@@ -4,7 +4,7 @@ type Flos.BoundedInbox<T> sealed class implements System.IDisposable
   method System.Boolean Close()
   method Flos.InboxBatch<T> DetachAll()
   method System.Void Dispose()
-  method Flos.InboxWriteResult Write(T item)
+  method Flos.InboxWriteResult TryWrite(T item)
   property System.Int32 Capacity { get; }
   property System.Boolean IsClosed { get; }
 type Flos.BuildError sealed class
@@ -28,6 +28,10 @@ type Flos.BuildErrorCodes static class
   static field literal System.String ScheduleCycle = "schedule-cycle"
 type Flos.BuildException sealed class : System.Exception
   property System.Collections.Generic.IReadOnlyList<Flos.BuildError> Errors { get; }
+type Flos.CompletedRun<TOutput> readonly struct
+  property Flos.ScheduleId ScheduleId { get; }
+  property System.Int64 Sequence { get; }
+  property TOutput Output { get; }
 type Flos.ExecutionLocation readonly struct
   property Flos.ExecutionStepKind Kind { get; }
   property System.Nullable<System.Int32> NodeIndex { get; }
@@ -37,7 +41,7 @@ type Flos.ExecutionStepKind enum : System.Byte
   field Flos.ExecutionStepKind Node = 0
   field Flos.ExecutionStepKind OutputFactory = 1
 type Flos.ExecutionThreadPolicy enum : System.Byte
-  field Flos.ExecutionThreadPolicy AnyThread = 1
+  field Flos.ExecutionThreadPolicy SerializedAnyThread = 1
   field Flos.ExecutionThreadPolicy BindOnFirstRun = 0
 type Flos.FixedStepAccumulator sealed class
   constructor Flos.FixedStepAccumulator(System.TimeSpan step)
@@ -52,7 +56,7 @@ type Flos.FixedStepAccumulator sealed class
   property System.Int64 WholeStepsDue { get; }
 type Flos.GameRuntime sealed class implements System.IAsyncDisposable
   method System.Threading.Tasks.ValueTask DisposeAsync()
-  method Flos.ScheduleHandle<TInput, TOutput> GetHandle<TInput, TOutput>(Flos.ScheduleBuilder<TInput, TOutput> schedule)
+  method Flos.ScheduleHandle<TInput, TOutput> Bind<TInput, TOutput>(Flos.ScheduleBuilder<TInput, TOutput> schedule)
   method Flos.RuntimeDiagnostics GetDiagnostics()
   method System.Void RequestStop()
   method System.Threading.Tasks.Task StartAsync(System.Threading.CancellationToken startupCancellation)
@@ -119,10 +123,8 @@ type Flos.OutstandingOperation readonly struct
   property System.String ModuleId { get; }
   property System.String OperationId { get; }
 type Flos.RunResult<TOutput> readonly struct
+  method System.Boolean TryGetCompleted(out Flos.CompletedRun<TOutput> completed)
   method System.Boolean TryGetFault(out Flos.RuntimeFault fault)
-  method System.Boolean TryGetOutput(out TOutput output)
-  property Flos.ScheduleId ScheduleId { get; }
-  property System.Int64 Sequence { get; }
   property Flos.RunStatus Status { get; }
 type Flos.RunStatus enum : System.Byte
   field Flos.RunStatus Completed = 1
@@ -133,8 +135,11 @@ type Flos.RuntimeBuilder sealed class
   method Flos.GameRuntime Build()
   method Flos.RuntimeBuilder EnableNodeTracking()
   method Flos.ModuleBuilder Module(System.String id)
+  method Flos.ScheduleBuilder<Flos.Unit, Flos.Unit> Schedule(Flos.ScheduleId id)
   method Flos.ScheduleBuilder<Flos.Unit, Flos.Unit> Schedule(System.String id)
+  method Flos.ScheduleBuilder<TInput, Flos.Unit> Schedule<TInput>(Flos.ScheduleId id)
   method Flos.ScheduleBuilder<TInput, Flos.Unit> Schedule<TInput>(System.String id)
+  method Flos.ScheduleBuilder<TInput, TOutput> Schedule<TInput, TOutput>(Flos.ScheduleId id)
   method Flos.ScheduleBuilder<TInput, TOutput> Schedule<TInput, TOutput>(System.String id)
   method Flos.RuntimeBuilder UseExecutionThreadPolicy(Flos.ExecutionThreadPolicy policy)
   method Flos.RuntimeBuilder UseNodeProbe(Flos.INodeProbe probe)
@@ -176,9 +181,10 @@ type Flos.RuntimeState enum : System.Byte
   field Flos.RuntimeState Stopping = 4
 type Flos.ScheduleBuilder<TInput, TOutput> sealed class
   method Flos.ScheduleNode Anchor(System.String id)
+  method Flos.ScheduleBuilder<TInput, TOutput> CompleteWith(Flos.ScheduleOutput<TInput, TOutput> outputFactory)
+  method Flos.ScheduleBuilder<TInput, TOutput> CompleteWith(System.Func<TOutput> outputFactory)
   method Flos.ScheduleNode Ingest(System.String id, Flos.ScheduleStep<TInput> step)
   method Flos.ScheduleNode Observe(System.String id, Flos.ScheduleStep<TInput> step)
-  method Flos.ScheduleBuilder<TInput, TOutput> SetOutput(Flos.ScheduleOutput<TInput, TOutput> outputFactory)
   method Flos.ScheduleNode Simulate(System.String id, Flos.ScheduleStep<TInput> step)
   method Flos.ScheduleNode Step(System.String id, Flos.ScheduleStep<TInput> step)
 type Flos.ScheduleEdge readonly struct
@@ -186,6 +192,7 @@ type Flos.ScheduleEdge readonly struct
   property System.Int32 BeforeNodeIndex { get; }
 type Flos.ScheduleHandle<TInput, TOutput> sealed class
   method Flos.RunResult<TOutput> Run(in TInput input)
+  property Flos.ScheduleId Id { get; }
 type Flos.ScheduleHandleExtensions static class
   static method Flos.RunResult<TOutput> Run<TOutput>(Flos.ScheduleHandle<Flos.Unit, TOutput> handle)
 type Flos.ScheduleId readonly struct implements System.IEquatable<Flos.ScheduleId>

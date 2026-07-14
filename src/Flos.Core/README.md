@@ -9,43 +9,42 @@ input, presentation, and platform lifecycle.
 
 The package targets .NET Standard 2.1 and has no third-party runtime dependencies.
 
-## Minimal Schedule
+## Console Pong shape
 
 ```csharp
-using System;
 using Flos;
 
+var pong = new PongGame();
 var builder = new RuntimeBuilder();
-ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
+var updateSpec =
+    builder.Schedule<PongInput, PongFrame>("pong.update");
 
-score.Step("score.validate", static (in int value) =>
+updateSpec.Simulate("pong.tick", pong.Tick);
+updateSpec.CompleteWith(pong.Capture);
+
+await using var runtime = builder.Build();
+var update = runtime.Bind(updateSpec);
+await runtime.StartAsync();
+
+while (!ShouldQuit())
 {
-    if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
-});
-score.SetOutput(static (in int value) => checked(value * 2));
-
-GameRuntime runtime = builder.Build();
-ScheduleHandle<int, int> handle = runtime.GetHandle(score);
-
-try
-{
-    await runtime.StartAsync();
-
-    RunResult<int> result = handle.Run(3);
-    if (result.TryGetOutput(out int output))
+    RunResult<PongFrame> result = update.Run(ReadInput());
+    if (result.TryGetCompleted(out CompletedRun<PongFrame> completed))
     {
-        Console.WriteLine(output);
+        Draw(completed.Output);
     }
-}
-finally
-{
-    await runtime.DisposeAsync();
 }
 ```
 
-`ScheduleStep<TInput>` uses an `in` parameter, so C# rejects asynchronous node implementations.
-Runtime-owned asynchronous work uses `ModuleOperations`; immutable results can cross into a later
-invocation through `BoundedInbox<T>`.
+The host owns the `while` loop. `runtime` owns lifecycle and resources; `update` is the typed handle
+bound from the exact `updateSpec` declaration token. See the
+[complete console example](https://github.com/Ieunn/Flos/blob/main/docs/getting-started.md) for the
+plain C# Pong types and renderer.
+
+Large and small compositions use the same `Build()` and `Bind(spec)` workflow; larger ones only add
+Modules, Schedule specs, and handles. `ScheduleStep<TInput>` uses an `in` parameter, so C# rejects
+asynchronous node implementations. Runtime-owned asynchronous work uses `ModuleOperations`;
+immutable results can cross into a later invocation through `BoundedInbox<T>`.
 
 Modules add ordered startup, complete rollback, reverse-order cleanup, and explicit ownership.
 `RuntimePlan`, `RuntimeDiagnostics`, and `RuntimeFault` expose structure, competitive observation,

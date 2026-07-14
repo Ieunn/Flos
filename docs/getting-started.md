@@ -2,8 +2,9 @@
 
 [Guidebook](README.md) · [简体中文](getting-started.zh-CN.md)
 
-This chapter creates a minimal Runtime around ordinary C# state. The host remains responsible for
-deciding when to execute the logic.
+This chapter builds a small console Pong loop around ordinary C# state. The example is deliberately
+complete: Flos owns the game-logic boundary and its lifecycle, while the console application still
+decides when to read input, run a tick, draw, and quit.
 
 ## Requirements
 
@@ -18,128 +19,239 @@ dotnet build Flos.slnx -c Release --no-restore
 When working from the source tree, an application can reference
 `src/Flos.Core/Flos.Core.csproj`. `Flos.Config` is optional and independent.
 
-## Define the input and output
+## A complete console loop
 
-Inputs and outputs belong to the application. They should express the data crossing one execution
-boundary without exposing host objects unnecessarily.
-
-```csharp
-public sealed record TurnInput(int Movement, bool Interact);
-
-public sealed record TurnOutput(int Position, bool InteractionOccurred);
-
-public sealed class TurnState
-{
-    private int _position;
-    private bool _interactionOccurred;
-
-    public void ResetInput(in TurnInput input) => _interactionOccurred = false;
-
-    public void ApplyMovement(in TurnInput input) => _position += input.Movement;
-
-    public void ApplyInteraction(in TurnInput input) =>
-        _interactionOccurred = input.Interact;
-
-    public TurnOutput Capture(in TurnInput input) =>
-        new TurnOutput(_position, _interactionOccurred);
-}
-```
-
-## Compose a Schedule
-
-`RuntimeBuilder` is the composition root. A Schedule declares synchronous steps and their local
-ordering. `Ingest`, `Simulate`, and `Observe` opt a step into the standard ordered pipeline.
+Create a console application, add a reference to `Flos.Core`, and use the following program:
 
 ```csharp
+using System;
+using System.Threading;
 using Flos;
 
+var pong = new PongGame();
 var builder = new RuntimeBuilder();
-ScheduleBuilder<TurnInput, TurnOutput> turn =
-    builder.Schedule<TurnInput, TurnOutput>("game.turn");
 
-var state = new TurnState();
-turn.Ingest("input.reset", state.ResetInput);
-turn.Simulate("movement.apply", state.ApplyMovement);
-turn.Simulate("interaction.apply", state.ApplyInteraction);
-turn.SetOutput(state.Capture);
-```
+var updateSpec =
+    builder.Schedule<PongInput, PongFrame>("pong.update");
+updateSpec.Simulate("pong.tick", pong.Tick);
+updateSpec.CompleteWith(pong.Capture);
 
-For a custom directed acyclic graph, use `Step` or `Anchor`, then compose constraints next to the
-node they describe:
+await using var runtime = builder.Build();
+var update = runtime.Bind(updateSpec);
+await runtime.StartAsync();
+Console.Clear();
 
-```csharp
-ScheduleNode read = turn.Step("world.read", ReadWorld);
-ScheduleNode solve = turn.Step("world.solve", SolveWorld).After(read);
-turn.Step("world.publish", PublishWorld).After(solve);
-```
-
-Node registration order is a deterministic tie-breaker, not an ordering edge. `node.In(module)`
-adds lifecycle Module metadata without returning to the Schedule builder.
-
-When no business output is needed, `builder.Schedule<TInput>(id)` supplies Unit output
-automatically. `builder.Schedule(id)` supplies both Unit input and output; its handle can be invoked
-as `handle.Run()`.
-
-`ScheduleStep<TInput>` passes the input through a read-only reference. Lambdas therefore declare
-the parameter type and `in` modifier, while method groups bind directly to methods with an `in`
-parameter. C# rejects `async` implementations of this signature, keeping every invocation within
-one synchronous host boundary.
-
-## Build and bind
-
-`Build` validates the complete composition, compiles every Schedule, and returns the Runtime
-directly. A successful build freezes the builder tokens and releases their delegate, resource, and
-probe references; the compiled Runtime owns the live copies. The exact Schedule token obtains its
-typed execution handle.
-
-```csharp
-GameRuntime runtime = builder.Build();
-ScheduleHandle<TurnInput, TurnOutput> handle = runtime.GetHandle(turn);
-```
-
-Null and empty identifiers fail at the declaration call with `ArgumentNullException` or
-`ArgumentException`. Errors that require the complete composition—duplicate identifiers, graph
-cycles, missing output factories, foreign tokens, conflicting associations, and duplicate
-ownership—are reported together through `BuildException.Errors`. Resource ownership transfers
-only after a successful build.
-
-## Start, execute, and stop
-
-```csharp
-try
+bool running = true;
+while (running) // The host owns this loop.
 {
-    await runtime.StartAsync();
-
-    RunResult<TurnOutput> result =
-        handle.Run(new TurnInput(Movement: 1, Interact: false));
-
-    if (result.TryGetOutput(out TurnOutput output))
+    int paddleDelta = 0;
+    while (Console.KeyAvailable)
     {
-        Present(output);
+        switch (Console.ReadKey(intercept: true).Key)
+        {
+            case ConsoleKey.UpArrow: paddleDelta = -1; break;
+            case ConsoleKey.DownArrow: paddleDelta = 1; break;
+            case ConsoleKey.Escape: running = false; break;
+        }
+    }
+
+    if (!running)
+    {
+        break;
+    }
+
+    RunResult<PongFrame> result = update.Run(new PongInput(paddleDelta));
+
+    if (result.TryGetCompleted(out CompletedRun<PongFrame> completed))
+    {
+        Draw(completed.Output);
     }
     else if (result.TryGetFault(out RuntimeFault? fault))
     {
-        ReportRuntimeFault(fault);
+        Console.Error.WriteLine(fault.Exception);
+        break;
     }
+
+    Thread.Sleep(50);
 }
-finally
+
+static void Draw(PongFrame frame)
 {
-    await runtime.DisposeAsync();
+    Console.SetCursorPosition(0, 0);
+
+    for (int y = 0; y < PongGame.Height; y++)
+    {
+        var row = new char[PongGame.Width];
+        Array.Fill(row, ' ');
+
+        if (y == 0 || y == PongGame.Height - 1)
+        {
+            Array.Fill(row, '-');
+        }
+        else
+        {
+            row[PongGame.Width - 1] = '|';
+        }
+
+        if (y >= frame.PaddleY && y < frame.PaddleY + 3)
+        {
+            row[1] = ']';
+        }
+
+        row[frame.BallX] = 'O';
+        Console.WriteLine(row);
+    }
+
+    Console.WriteLine("Up/Down: move   Esc: quit");
+}
+
+public readonly struct PongInput
+{
+    public PongInput(int paddleDelta) => PaddleDelta = paddleDelta;
+
+    public int PaddleDelta { get; }
+}
+
+public readonly struct PongFrame
+{
+    public PongFrame(int paddleY, int ballX, int ballY)
+    {
+        PaddleY = paddleY;
+        BallX = ballX;
+        BallY = ballY;
+    }
+
+    public int PaddleY { get; }
+
+    public int BallX { get; }
+
+    public int BallY { get; }
+}
+
+public sealed class PongGame
+{
+    public const int Width = 32;
+    public const int Height = 12;
+
+    private int _paddleY = 4;
+    private int _ballX = Width / 2;
+    private int _ballY = Height / 2;
+    private int _ballDx = -1;
+    private int _ballDy = 1;
+
+    public void Tick(in PongInput input)
+    {
+        _paddleY = Math.Clamp(_paddleY + input.PaddleDelta, 1, Height - 4);
+        _ballX += _ballDx;
+        _ballY += _ballDy;
+
+        if (_ballY <= 1 || _ballY >= Height - 2)
+        {
+            _ballDy = -_ballDy;
+        }
+
+        if (_ballX >= Width - 2)
+        {
+            _ballDx = -1;
+        }
+        else if (_ballX == 1 &&
+                 _ballY >= _paddleY &&
+                 _ballY < _paddleY + 3)
+        {
+            _ballDx = 1;
+        }
+        else if (_ballX <= 0)
+        {
+            _ballX = Width / 2;
+            _ballY = Height / 2;
+            _ballDx = -1;
+        }
+    }
+
+    public PongFrame Capture() => new PongFrame(_paddleY, _ballX, _ballY);
 }
 ```
 
-`Run` executes on the caller's thread and returns only after all steps and the output factory
-finish. The host must inspect the result before using the output. `ScheduleOutput` receives the
-same read-only input as the steps. A step exception commits the
-Runtime's first execution fault and prevents a partial result from being presented as completed.
-The completion boundary governs Core's output publication and sequence; changes already made to
-project state, configuration, or native systems remain in place when a later node faults.
+There are three visible pieces:
 
-`GameRuntime` has a one-use lifecycle. To change the static composition, dispose the current
-Runtime and build a new one.
+- `RuntimeBuilder` declares the static composition, including `updateSpec`.
+- `Build()` validates and compiles that complete composition into one `runtime`.
+- `Bind(updateSpec)` produces the typed `update` handle that the host invokes.
 
-The Runtime retains registered delegate targets until terminal cleanup. The explicit `TurnState`
-above makes that lifetime visible; a capturing lambda follows the same rule.
+`Build()`, `Bind`, `StartAsync`, each `Run`, and disposal are explicit host decisions. `await using`
+invokes asynchronous Runtime disposal when control leaves the scope, including through an
+exception. Flos never creates a loop or implicitly selects which handle the host invokes.
+
+`Thread.Sleep` only paces this tiny console loop and keeps it on the thread bound by the default
+`BindOnFirstRun` policy. A host whose sequential callbacks legitimately move between managed
+threads can select `ExecutionThreadPolicy.SerializedAnyThread`; this still forbids concurrent and
+reentrant invocations.
+
+## Understand the Schedule
+
+`Simulate` places `PongGame.Tick` in the standard simulation region. Larger Schedules can also use
+`Ingest` and `Observe`, or compose a custom directed acyclic graph with `Step`, `Anchor`, `Before`,
+and `After`.
+
+`ScheduleStep<TInput>` passes input through a read-only `in` reference. A method group therefore
+binds directly to `Tick(in PongInput)`, and C# rejects an `async` implementation of that signature.
+Every invocation remains inside one synchronous host boundary.
+
+`CompleteWith(pong.Capture)` creates the output only after all nodes succeed. This overload is
+useful when output depends only on game state. When it also needs the current input, use a method
+with the `ScheduleOutput<TInput,TOutput>` shape and an `in TInput` parameter.
+
+When a Schedule has Unit input, its bound handle provides `Run()` so the host does not need to spell
+`Unit.Value`.
+
+## Read the result
+
+`RunResult<TOutput>` is a discriminated result. `TryGetCompleted` returns one `CompletedRun<TOutput>`
+containing `Output`, `ScheduleId`, and the committed zero-based `Sequence`. `TryGetFault` returns
+the Runtime's first cached execution or managed-operation fault. The default result has
+`RunStatus.Invalid`, but Core itself returns only Completed or Faulted results.
+
+A failed invocation does not produce a `CompletedRun`. Effects that project code already applied
+to its own state or a platform API are not rolled back, so presentation and replication normally
+consume only the completed arm.
+
+## Grow the composition
+
+A larger application follows the same workflow. It declares more Schedule specs and Modules,
+builds once, binds the required handles, starts once, and invokes those handles from host-owned
+boundaries:
+
+```csharp
+var builder = new RuntimeBuilder();
+ScheduleBuilder<FrameInput, FrameOutput> frameSpec =
+    builder.Schedule<FrameInput, FrameOutput>(GameSchedules.Frame);
+ScheduleBuilder<ServerCommand, CommandResult> commandSpec =
+    builder.Schedule<ServerCommand, CommandResult>(GameSchedules.ServerCommand);
+
+// Add nodes, completion factories, Modules, dependencies, and owned resources here.
+
+await using var runtime = builder.Build();
+ScheduleHandle<FrameInput, FrameOutput> frame = runtime.Bind(frameSpec);
+ScheduleHandle<ServerCommand, CommandResult> command = runtime.Bind(commandSpec);
+await runtime.StartAsync();
+
+public static class GameSchedules
+{
+    public static readonly ScheduleId Frame = new ScheduleId("game.frame");
+    public static readonly ScheduleId ServerCommand = new ScheduleId("server.command");
+}
+```
+
+Using shared `static readonly ScheduleId` values gives larger projects a typed identifier at public
+boundaries; a bound handle exposes that value through `handle.Id`. Schedule and Module declaration
+tokens—not text lookup—connect dependencies and obtain handles. Build validates the complete
+graphs, reports structural errors together, freezes the builder tokens, and transfers the compiled
+delegates and owned resources to the Runtime.
+
+Modules add ordered startup, rollback, shutdown, managed asynchronous operations, and deterministic
+resource ownership without changing how the host invokes Schedules. This is the same foundation
+used by the console example; scale comes from adding explicit capabilities rather than replacing
+the simple entry path.
 
 ## Continue reading
 

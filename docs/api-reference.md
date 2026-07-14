@@ -11,16 +11,23 @@ documentation contains the exact contract for every member.
 |---|---|
 | `RuntimeBuilder` | Declare Modules, Schedules, execution policy, and optional Core observation |
 | `ModuleBuilder` | Declare lifetime dependencies, hooks, and owned resources |
-| `ScheduleBuilder<TInput,TOutput>` | Declare a typed node graph and its output factory |
+| `ScheduleBuilder<TInput,TOutput>` | Declare a typed node graph and its completion factory |
 | `ScheduleNode` | Compose local `Before`, `After`, and Module association metadata |
 | `RuntimePlan`, `ModulePlan`, `SchedulePlan`, `NodePlan`, `ScheduleEdge` | Inspect immutable compiled structure |
-| `ScheduleId` | Carry an ordinal, stable Schedule identifier |
+| `ScheduleId` | Carry a stable Schedule identifier with ordinal text equality |
 | `BuildException`, `BuildError`, `BuildErrorCodes` | Report aggregated static composition errors through stable codes and ID schemas |
 
-`Build()` is the validation and compilation boundary and returns `GameRuntime` directly.
-`GameRuntime.GetHandle` uses the exact Schedule token and does not perform lookup by string or type.
-Successful Build freezes the tokens and releases their payload references; the Runtime owns the
-compiled delegates and resources.
+`Build()` is the validation and compilation boundary and returns `GameRuntime` directly. After a
+successful Build, `GameRuntime.Bind` turns an exact Schedule declaration token into its stable typed
+handle without lookup by string or type. Applications of every size use this same declaration,
+Build, Bind, Start, Run, and dispose workflow. Successful Build freezes the tokens and releases their
+payload references; the Runtime owns the compiled delegates and resources.
+
+Schedule declarations accept either text or `ScheduleId`. Projects that expose a Schedule across
+a host boundary can centralize it as a `static readonly ScheduleId`; the same value is available as
+`ScheduleHandle.Id` after binding. Module dependencies, Schedule edges, Module association, and
+handle binding use builder tokens, so their relationships do not depend on repeating a string for
+lookup. Text IDs remain stable diagnostic and plan identities.
 
 `BuildError.RelatedIds` uses the following positional schemas. `CyclePath` is empty except for cycle
 codes, where it repeats the first ID at the end to form a closed path. `Message` and `ToString()` are
@@ -61,15 +68,17 @@ resources are registered through the corresponding `ModuleStartContext` methods.
 |---|---|
 | `ScheduleHandle<TInput,TOutput>` | Execute one compiled Schedule synchronously |
 | `ScheduleHandleExtensions` | Invoke a Unit-input Schedule without spelling a Unit argument |
-| `ScheduleStep<TInput>`, `ScheduleOutput<TInput,TOutput>` | Define synchronous steps and output through a read-only `in` input parameter |
-| `RunResult<TOutput>`, `RunStatus` | Carry completed output metadata or the cached Runtime fault |
+| `ScheduleStep<TInput>`, `ScheduleOutput<TInput,TOutput>` | Define synchronous steps and input-aware completion through a read-only `in` input parameter |
+| `RunResult<TOutput>`, `RunStatus` | Discriminate a completed run from the cached Runtime fault |
+| `CompletedRun<TOutput>` | Carry one committed output with its Schedule ID and sequence |
 | `Unit` | Represent absent Schedule input or business output |
 | `RuntimeFault` | Preserve the first committed execution or managed-operation fault |
 | `RuntimeFaultKind` | Identify the source category of a Runtime fault |
 | `ExecutionThreadPolicy` | Select bound-thread or sequential-any-thread admission |
 
-Core returns only `Completed` and `Faulted`. `TryGetOutput` is the short successful path;
-`ScheduleId` and `Sequence` describe that commit. The default result has `RunStatus.Invalid`.
+Core returns only `Completed` and `Faulted`. `TryGetCompleted` is the successful path and yields one
+`CompletedRun<TOutput>` containing `Output`, `ScheduleId`, and `Sequence`. The default result has
+`RunStatus.Invalid`.
 
 ## Cross-thread handoff and time
 
@@ -98,11 +107,12 @@ diagnostics package.
 | Type | Responsibility |
 |---|---|
 | `ConfigSlot<T>` | Validate the initial root, stage candidates, and publish the latest valid pending value |
+| `ConfigProposalToken<T>` | Preserve source arrival order across asynchronous candidate decoding |
 | `ConfigSnapshot<T>` | Carry an immutable published revision and root reference |
 | `ConfigChange<T>` | Carry previous and current snapshots plus the winning proposal sequence |
-| `ConfigStageResult` | Report accepted, superseded, or rejected staging |
+| `ConfigStageResult` | Report staged, superseded, or rejected validation and staging |
 | `ConfigStageStatus` | Identify one staging result arm |
-| `ConfigValidationIssue` | Describe one validation problem using path, code, and message |
+| `ConfigValidationIssue` | Describe one validation problem using path, code, and message; `Root` and `At` provide concise factories |
 | `ConfigValidationException` | Report an invalid initial root |
 
 See [Configuration](configuration.md) for the concurrency and publication model.

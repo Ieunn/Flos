@@ -37,8 +37,10 @@ public sealed class GameComposition
 }
 ```
 
-This type belongs to the application. It provides direct typed capabilities and avoids a global
-Runtime or string-based service lookup.
+This type belongs to the application. It can be created after `builder.Build()` and
+`runtime.Bind(frameSpec)`, provides direct typed capabilities, and avoids a global Runtime or
+string-based service lookup. The same Build-and-Bind workflow applies whether a host needs one
+handle or many; a project wrapper only gives several capabilities application-specific names.
 
 ## Start before opening input
 
@@ -109,9 +111,9 @@ after request decoding and authorization. The essential code is the same:
 ```csharp
 RunResult<FrameOutput> result = composition.Frame.Run(input);
 
-if (result.TryGetOutput(out FrameOutput output))
+if (result.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 {
-    Consume(result.ScheduleId, result.Sequence, output);
+    Consume(completed.ScheduleId, completed.Sequence, completed.Output);
 }
 else if (result.TryGetFault(out RuntimeFault? fault))
 {
@@ -149,7 +151,7 @@ platform owner. A platform object with a short lifetime should not be the sole o
 incomplete asynchronous teardown.
 
 For a `BoundedInbox<T>`, the usual order is to stop producers, call `Close`, perform the final
-`DetachAll`/batch disposal, and dispose the inbox. Every `Write` result is handled even during
+`DetachAll`/batch disposal, and dispose the inbox. Every `TryWrite` result is handled even during
 teardown, because late producers receive `Closed` as ordinary data.
 
 Calling dispose during startup requests internal startup cancellation and waits for rollback.

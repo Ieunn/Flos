@@ -1,14 +1,19 @@
 # Flos.Config 0.1 reviewed public API manifest.
 constructor Flos.Config.ConfigSlot`1<T>(T initialValue, System.Func`2<T,System.Collections.Generic.IReadOnlyList`1<Flos.Config.ConfigValidationIssue>> validator)
 constructor Flos.Config.ConfigValidationIssue(System.String path, System.String code, System.String message)
-enum-member Flos.Config.ConfigStageStatus.Accepted = 1
+enum-member Flos.Config.ConfigStageStatus.Staged = 1
 enum-member Flos.Config.ConfigStageStatus.Rejected = 0
 enum-member Flos.Config.ConfigStageStatus.Superseded = 2
+method Flos.Config.ConfigSlot`1<T>.BeginProposal() : Flos.Config.ConfigProposalToken`1<T>
 method Flos.Config.ConfigSlot`1<T>.Stage(T candidate) : Flos.Config.ConfigStageResult
+method Flos.Config.ConfigSlot`1<T>.Stage(Flos.Config.ConfigProposalToken`1<T> proposal, T candidate) : Flos.Config.ConfigStageResult
 method Flos.Config.ConfigSlot`1<T>.TryApplyLatest(out Flos.Config.ConfigChange`1<T> change) : System.Boolean
+method static Flos.Config.ConfigValidationIssue.At(System.String path, System.String code, System.String message) : Flos.Config.ConfigValidationIssue
+method static Flos.Config.ConfigValidationIssue.Root(System.String code, System.String message) : Flos.Config.ConfigValidationIssue
 property Flos.Config.ConfigChange`1<T>.Current : Flos.Config.ConfigSnapshot`1<T> { get; }
 property Flos.Config.ConfigChange`1<T>.Previous : Flos.Config.ConfigSnapshot`1<T> { get; }
 property Flos.Config.ConfigChange`1<T>.ProposalSequence : System.Int64 { get; }
+property Flos.Config.ConfigProposalToken`1<T>.ProposalSequence : System.Int64 { get; }
 property Flos.Config.ConfigSlot`1<T>.Current : Flos.Config.ConfigSnapshot`1<T> { get; }
 property Flos.Config.ConfigSlot`1<T>.CurrentValue : T { get; }
 property Flos.Config.ConfigSnapshot`1<T>.Revision : System.Int64 { get; }
@@ -20,9 +25,10 @@ property Flos.Config.ConfigValidationException.Issues : System.Collections.Gener
 property Flos.Config.ConfigValidationIssue.Code : System.String { get; }
 property Flos.Config.ConfigValidationIssue.Message : System.String { get; }
 property Flos.Config.ConfigValidationIssue.Path : System.String { get; }
-type class Flos.Config.ConfigChange`1<T> sealed
+type class Flos.Config.ConfigChange`1<T> sealed where T : class
+type readonly-struct Flos.Config.ConfigProposalToken`1<T> where T : class
 type class Flos.Config.ConfigSlot`1<T> sealed where T : class
-type class Flos.Config.ConfigSnapshot`1<T> sealed
+type class Flos.Config.ConfigSnapshot`1<T> sealed where T : class
 type class Flos.Config.ConfigStageResult sealed
 type class Flos.Config.ConfigValidationException sealed : System.ArgumentException
 type class Flos.Config.ConfigValidationIssue sealed

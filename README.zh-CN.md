@@ -30,49 +30,120 @@ Flos 是一个用于组织 C# 游戏逻辑的轻量基础库，由应用程序�
 
 `Flos.Config` 不依赖 `Flos.Core`。
 
-## 快速开始
+## 快速开始：Console Pong
 
-下列程序构建一个调度，启动其运行时，执行一次调度，并读取已经完成的输出。
+下面就是一个最小游戏循环的完整形状：声明 Pong 更新规格，构建并绑定 Runtime，再由 Console
+宿主逐帧采集输入、执行和显示结果。
 
 ```csharp
 using System;
+using System.Threading;
 using Flos;
 
 var builder = new RuntimeBuilder();
-ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
+var pong = new PongGame();
 
-score.Step("score.validate", static (in int value) =>
+var updateSpec = builder.Schedule<PongInput, PongFrame>("pong.update");
+updateSpec.Simulate("pong.step", pong.Step);
+updateSpec.CompleteWith(pong.Capture);
+
+await using var runtime = builder.Build();
+var update = runtime.Bind(updateSpec);
+await runtime.StartAsync();
+
+for (int tick = 0; tick < 120; tick++)
 {
-    if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
-});
-score.SetOutput(static (in int value) => checked(value * 2));
+    int direction = !Console.IsInputRedirected && Console.KeyAvailable
+        ? Console.ReadKey(intercept: true).Key switch
+        {
+            ConsoleKey.W => -1,
+            ConsoleKey.S => 1,
+            _ => 0
+        }
+        : 0;
 
-GameRuntime runtime = builder.Build();
-ScheduleHandle<int, int> handle = runtime.GetHandle(score);
-
-try
-{
-    await runtime.StartAsync();
-
-    RunResult<int> result = handle.Run(3);
-    if (result.TryGetOutput(out int output))
+    RunResult<PongFrame> result = update.Run(new PongInput(direction));
+    if (result.TryGetCompleted(out CompletedRun<PongFrame> completed))
     {
-        Console.WriteLine(output);
+        Console.WriteLine(
+            $"#{completed.Sequence}: paddle={completed.Output.PaddleY}, " +
+            $"ball=({completed.Output.BallX},{completed.Output.BallY})");
     }
     else if (result.TryGetFault(out RuntimeFault? fault))
     {
         Console.Error.WriteLine(fault.Exception);
+        break;
     }
+
+    Thread.Sleep(50);
 }
-finally
+
+public readonly struct PongInput
 {
-    await runtime.DisposeAsync();
+    public PongInput(int paddleDirection) => PaddleDirection = paddleDirection;
+    public int PaddleDirection { get; }
+}
+
+public readonly struct PongFrame
+{
+    public PongFrame(int paddleY, int ballX, int ballY)
+    {
+        PaddleY = paddleY;
+        BallX = ballX;
+        BallY = ballY;
+    }
+
+    public int PaddleY { get; }
+    public int BallX { get; }
+    public int BallY { get; }
+}
+
+public sealed class PongGame
+{
+    private int _paddleY = 5;
+    private int _ballX = 10;
+    private int _ballY = 5;
+    private int _dx = 1;
+    private int _dy = 1;
+
+    public void Step(in PongInput input)
+    {
+        _paddleY = Math.Max(1, Math.Min(8, _paddleY + input.PaddleDirection));
+        _ballX += _dx;
+        _ballY += _dy;
+
+        if (_ballY is <= 0 or >= 9) _dy = -_dy;
+        if (_ballX >= 19) _dx = -1;
+        if (_ballX <= 1)
+        {
+            if (Math.Abs(_ballY - _paddleY) <= 1)
+            {
+                _dx = 1;
+            }
+            else
+            {
+                _ballX = 10;
+                _ballY = 5;
+                _dx = 1;
+            }
+        }
+    }
+
+    public PongFrame Capture() => new(_paddleY, _ballX, _ballY);
 }
 ```
 
-宿主调用 `Run`，Flos 不会安装或驱动主循环。调度节点使用 `ScheduleStep<TInput>`；其只读
-`in` 参数使 C# 编译器直接拒绝异步实现。长时间工作由 `ModuleOperations` 或宿主设施承载，完成后
-可将不可变结果写入 `BoundedInbox<T>`，由后续调用读取。
+`Build()` 只生成拥有生命周期与资源的 `GameRuntime`，`Bind(updateSpec)` 只生成该规格的强类型
+执行句柄；循环、时钟、输入和表现清楚地留在宿主。简单与复杂项目完全使用同一路径，复杂项目只是
+继续增加 Module、Schedule 规格和绑定后的句柄。
+
+示例中的 `Thread.Sleep` 只是 Console 宿主的简易节拍，并让默认 `BindOnFirstRun` 下的调用留在
+同一线程；真实宿主通常从自己的帧回调驱动。若宿主保证顺序执行但回调可能换线程，可在构建前选择
+`ExecutionThreadPolicy.SerializedAnyThread`。
+
+调度节点使用 `ScheduleStep<TInput>`；其只读 `in` 参数使 C# 编译器直接拒绝异步实现。长时间工作
+由 `ModuleOperations` 或宿主设施承载，完成后可将不可变结果写入 `BoundedInbox<T>`，由后续调用
+读取。
 
 ## 文档
 

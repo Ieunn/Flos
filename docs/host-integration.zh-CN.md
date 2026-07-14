@@ -15,7 +15,8 @@ Flos 负责已经明确转交给运行时的生命周期和资源、每个调度
 
 ## 构造应用组合
 
-应用程序可以定义一个小型项目类型，向宿主提供运行时和所需句柄：
+应用程序可以定义一个小型项目类型，向宿主提供 Runtime 和所需句柄。单调度与多调度组合采用
+同一个形状，多调度项目只会增加句柄：
 
 ```csharp
 public sealed class GameComposition
@@ -100,9 +101,9 @@ async Task StopCompositionAsync(GameComposition composition)
 ```csharp
 RunResult<FrameOutput> result = composition.Frame.Run(input);
 
-if (result.TryGetOutput(out FrameOutput output))
+if (result.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 {
-    Consume(result.ScheduleId, result.Sequence, output);
+    Consume(completed.ScheduleId, completed.Sequence, completed.Output);
 }
 else if (result.TryGetFault(out RuntimeFault? fault))
 {
@@ -135,7 +136,7 @@ else if (result.TryGetFault(out RuntimeFault? fault))
 对象不应独自持有尚未结束的异步清理过程。
 
 `BoundedInbox<T>` 的常用顺序是停止生产者、调用 `Close`、执行最后一次
-`DetachAll` 并释放批次，随后释放收件箱。关闭期间也要处理每个 `Write` 结果；延迟到达的生产者
+`DetachAll` 并释放批次，随后释放收件箱。关闭期间也要处理每个 `TryWrite` 结果；延迟到达的生产者
 会收到普通数据结果 `Closed`。
 
 启动期间调用释放会触发内部启动取消并等待回滚。运行时已经发生故障时，释放仍会完成全部清理。

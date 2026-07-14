@@ -5,6 +5,7 @@ namespace Flos.Config
     /// </summary>
     /// <typeparam name="T">The deeply immutable project configuration root type.</typeparam>
     public sealed class ConfigSnapshot<T>
+        where T : class
     {
         private long _revision;
 

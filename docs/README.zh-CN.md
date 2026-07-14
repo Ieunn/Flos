@@ -12,7 +12,7 @@
 
 | 章节 | 内容 |
 |---|---|
-| [入门](getting-started.zh-CN.md) | 构建、启动、执行并释放一个最小运行时 |
+| [入门](getting-started.zh-CN.md) | 用 Console Pong 构建、启动、执行并释放一个最小运行时 |
 | [核心概念](core-concepts.zh-CN.md) | 宿主控制、组合、模块、调度与游戏状态 |
 | [运行时与执行](runtime-execution.zh-CN.md) | 生命周期、同步调用、故障、并发与固定步长 |
 | [宿主接入](host-integration.zh-CN.md) | 将任意应用循环或回调模型接入 Flos |
@@ -25,8 +25,9 @@
 ## 名词与契约
 
 文中的运行时、模块、调度和调用，分别围绕 `GameRuntime`、`ModuleBuilder`、
-`ScheduleBuilder<TInput,TOutput>` 与一次 `Run` 执行展开。公共类型和成员使用代码格式标记。
-示例里的项目类型只用于说明用法，不属于 Flos 公共 API。
+`ScheduleBuilder<TInput,TOutput>` 与一次 `Run` 执行展开。所有项目都先声明规格、调用 `Build()`，
+再用 `GameRuntime.Bind` 取得强类型句柄；规模变化不会产生第二套入口。公共类型和成员使用代码格式
+标记。示例里的项目类型只用于说明用法，不属于 Flos 公共 API。
 
 本指南说明编程模型和接入方式。软件包生成的 XML 文档记录每个成员的精确契约，包括参数、
 状态、所有权和失败行为。

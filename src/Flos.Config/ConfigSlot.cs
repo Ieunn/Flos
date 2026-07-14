@@ -75,16 +75,35 @@ namespace Flos.Config
         public T CurrentValue => Volatile.Read(ref _current).Value;
 
         /// <summary>
-        /// Allocates a proposal sequence, validates a candidate on the caller thread, and
+        /// Allocates a token that captures the source ordering of a configuration proposal.
+        /// </summary>
+        /// <returns>A token owned by this slot.</returns>
+        /// <exception cref="OverflowException">
+        /// The last proposal sequence is already at its maximum.
+        /// </exception>
+        /// <remarks>
+        /// Call this method when the source event arrives, before asynchronously decoding or
+        /// loading its candidate. Allocating a token does not validate or change pending state.
+        /// </remarks>
+        public ConfigProposalToken<T> BeginProposal()
+        {
+            return new ConfigProposalToken<T>(this, AllocateProposalSequence());
+        }
+
+        /// <summary>
+        /// Allocates a proposal token, validates a candidate on the caller thread, and
         /// atomically attempts to make a valid candidate the latest pending proposal.
         /// </summary>
         /// <param name="candidate">The non-null candidate configuration root.</param>
-        /// <returns>A frozen accepted, superseded, or rejected result.</returns>
+        /// <returns>A frozen staged, superseded, or rejected result.</returns>
         /// <exception cref="ArgumentNullException">
         /// <paramref name="candidate"/> is <see langword="null"/>.
         /// </exception>
         /// <exception cref="InvalidOperationException">
         /// The validator returns a null report or a report containing a null issue.
+        /// </exception>
+        /// <exception cref="OverflowException">
+        /// The last proposal sequence is already at its maximum.
         /// </exception>
         /// <remarks>
         /// Validator exceptions propagate unchanged. They do not change Current or pending
@@ -97,7 +116,45 @@ namespace Flos.Config
                 throw new ArgumentNullException(nameof(candidate));
             }
 
-            long sequence = AllocateProposalSequence();
+            return Stage(BeginProposal(), candidate);
+        }
+
+        /// <summary>
+        /// Validates a candidate on the caller thread and atomically attempts to make it the
+        /// latest pending proposal according to the token's source sequence.
+        /// </summary>
+        /// <param name="proposal">A proposal token created by this slot.</param>
+        /// <param name="candidate">The non-null candidate configuration root.</param>
+        /// <returns>A frozen staged, superseded, or rejected result.</returns>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="proposal"/> is default or was created by another slot.
+        /// </exception>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="candidate"/> is <see langword="null"/>.
+        /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// The validator returns a null report or a report containing a null issue.
+        /// </exception>
+        /// <remarks>
+        /// Validator exceptions propagate unchanged. They do not change Current or pending
+        /// state. A valid candidate is superseded when a higher valid source sequence has
+        /// already been staged, even if that newer candidate finished decoding first.
+        /// </remarks>
+        public ConfigStageResult Stage(ConfigProposalToken<T> proposal, T candidate)
+        {
+            if (!ReferenceEquals(proposal.Slot, this))
+            {
+                throw new ArgumentException(
+                    "The proposal token was not created by this configuration slot.",
+                    nameof(proposal));
+            }
+
+            if (candidate is null)
+            {
+                throw new ArgumentNullException(nameof(candidate));
+            }
+
+            long sequence = proposal.ProposalSequence;
             IReadOnlyList<ConfigValidationIssue> issues = ValidateAndFreeze(candidate);
             if (issues.Count != 0)
             {
@@ -105,7 +162,7 @@ namespace Flos.Config
             }
 
             StageState observed = Volatile.Read(ref _stageState);
-            if (sequence <= observed.HighestAcceptedValidSequence)
+            if (sequence <= observed.HighestStagedValidSequence)
             {
                 return new ConfigStageResult(
                     ConfigStageStatus.Superseded,
@@ -116,12 +173,12 @@ namespace Flos.Config
             // Apply is an exact-zero-allocation path. Preallocate its snapshot, change, and
             // immutable CAS successor here on the explicitly allocatable Stage path.
             var pending = new PendingProposal(candidate, sequence);
-            var accepted = new ConfigStageResult(ConfigStageStatus.Accepted, sequence, issues);
+            var staged = new ConfigStageResult(ConfigStageStatus.Staged, sequence, issues);
             StageState replacement = StageState.CreateWithPending(sequence, pending);
 
             while (true)
             {
-                if (sequence <= observed.HighestAcceptedValidSequence)
+                if (sequence <= observed.HighestStagedValidSequence)
                 {
                     return new ConfigStageResult(
                         ConfigStageStatus.Superseded,
@@ -133,7 +190,7 @@ namespace Flos.Config
                     Interlocked.CompareExchange(ref _stageState, replacement, observed);
                 if (ReferenceEquals(winner, observed))
                 {
-                    return accepted;
+                    return staged;
                 }
 
                 observed = winner;
@@ -242,32 +299,32 @@ namespace Flos.Config
         private sealed class StageState
         {
             private StageState(
-                long highestAcceptedValidSequence,
+                long highestStagedValidSequence,
                 PendingProposal? pending,
                 StageState? detachedState)
             {
-                HighestAcceptedValidSequence = highestAcceptedValidSequence;
+                HighestStagedValidSequence = highestStagedValidSequence;
                 Pending = pending;
                 DetachedState = detachedState ?? this;
             }
 
-            internal long HighestAcceptedValidSequence { get; }
+            internal long HighestStagedValidSequence { get; }
 
             internal PendingProposal? Pending { get; }
 
             internal StageState DetachedState { get; }
 
-            internal static StageState CreateWithoutPending(long highestAcceptedValidSequence)
+            internal static StageState CreateWithoutPending(long highestStagedValidSequence)
             {
-                return new StageState(highestAcceptedValidSequence, null, null);
+                return new StageState(highestStagedValidSequence, null, null);
             }
 
             internal static StageState CreateWithPending(
-                long highestAcceptedValidSequence,
+                long highestStagedValidSequence,
                 PendingProposal pending)
             {
-                StageState detached = CreateWithoutPending(highestAcceptedValidSequence);
-                return new StageState(highestAcceptedValidSequence, pending, detached);
+                StageState detached = CreateWithoutPending(highestStagedValidSequence);
+                return new StageState(highestStagedValidSequence, pending, detached);
             }
         }
     }

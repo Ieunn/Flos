@@ -40,6 +40,14 @@ public sealed class RuntimeBuilder
     public ScheduleBuilder<TInput, TOutput> Schedule<TInput, TOutput>(string id)
         => ScheduleCore<TInput, TOutput>(id, defaultOutputFactory: null);
 
+    /// <summary>Registers a typed, host-invoked Schedule definition.</summary>
+    /// <typeparam name="TInput">The per-invocation input type.</typeparam>
+    /// <typeparam name="TOutput">The completed output type.</typeparam>
+    /// <param name="id">The non-default stable Schedule ID.</param>
+    /// <returns>The Schedule declaration token.</returns>
+    public ScheduleBuilder<TInput, TOutput> Schedule<TInput, TOutput>(ScheduleId id)
+        => ScheduleCore<TInput, TOutput>(id.Value, defaultOutputFactory: null);
+
     /// <summary>Registers a typed Schedule whose completed output is <see cref="Unit"/>.</summary>
     /// <typeparam name="TInput">The per-invocation input type.</typeparam>
     /// <param name="id">The non-empty Schedule ID, preserved without normalization.</param>
@@ -47,11 +55,24 @@ public sealed class RuntimeBuilder
     public ScheduleBuilder<TInput, Unit> Schedule<TInput>(string id) =>
         ScheduleCore<TInput, Unit>(id, ScheduleDefaults<TInput>.UnitOutput);
 
+    /// <summary>Registers a typed Schedule whose completed output is <see cref="Unit"/>.</summary>
+    /// <typeparam name="TInput">The per-invocation input type.</typeparam>
+    /// <param name="id">The non-default stable Schedule ID.</param>
+    /// <returns>The Schedule declaration token.</returns>
+    public ScheduleBuilder<TInput, Unit> Schedule<TInput>(ScheduleId id) =>
+        ScheduleCore<TInput, Unit>(id.Value, ScheduleDefaults<TInput>.UnitOutput);
+
     /// <summary>Registers a parameterless Schedule whose input and output are both Unit.</summary>
     /// <param name="id">The non-empty Schedule ID, preserved without normalization.</param>
     /// <returns>The Schedule declaration token.</returns>
     public ScheduleBuilder<Unit, Unit> Schedule(string id) =>
         ScheduleCore<Unit, Unit>(id, ScheduleDefaults<Unit>.UnitOutput);
+
+    /// <summary>Registers a parameterless Schedule whose input and output are both Unit.</summary>
+    /// <param name="id">The non-default stable Schedule ID.</param>
+    /// <returns>The Schedule declaration token.</returns>
+    public ScheduleBuilder<Unit, Unit> Schedule(ScheduleId id) =>
+        ScheduleCore<Unit, Unit>(id.Value, ScheduleDefaults<Unit>.UnitOutput);
 
     private ScheduleBuilder<TInput, TOutput> ScheduleCore<TInput, TOutput>(
         string id,
@@ -85,7 +106,7 @@ public sealed class RuntimeBuilder
     {
         _root.EnsureMutable();
         if (policy != ExecutionThreadPolicy.BindOnFirstRun &&
-            policy != ExecutionThreadPolicy.AnyThread)
+            policy != ExecutionThreadPolicy.SerializedAnyThread)
         {
             throw new ArgumentOutOfRangeException(nameof(policy));
         }
@@ -122,6 +143,7 @@ public sealed class RuntimeBuilder
     /// <returns>This Runtime builder.</returns>
     /// <remarks>
     /// Repeating the same reference is idempotent. A different second reference is rejected.
+    /// The borrowed probe attaches during accepted Start, before Module hooks execute.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="probe"/> is null.</exception>
     /// <exception cref="InvalidOperationException">
@@ -460,7 +482,7 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     /// For a Unit-output Schedule, one explicit factory replaces the implicit Unit factory.
     /// Build reports multiple explicit factories as a composition error.
     /// </remarks>
-    public ScheduleBuilder<TInput, TOutput> SetOutput(
+    public ScheduleBuilder<TInput, TOutput> CompleteWith(
         ScheduleOutput<TInput, TOutput> outputFactory)
     {
         _definition.Root.EnsureMutable();
@@ -470,6 +492,28 @@ public sealed class ScheduleBuilder<TInput, TOutput>
         }
 
         _definition.CompletionFactories.Add(outputFactory);
+        return this;
+    }
+
+    /// <summary>Registers an input-independent factory run after every compiled node succeeds.</summary>
+    /// <param name="outputFactory">The synchronous output factory. Build never invokes it.</param>
+    /// <returns>This Schedule builder.</returns>
+    /// <remarks>
+    /// The adapter is allocated once during composition. It does not allocate per invocation.
+    /// For a Unit-output Schedule, one explicit factory replaces the implicit Unit factory.
+    /// Build reports multiple explicit factories as a composition error.
+    /// </remarks>
+    public ScheduleBuilder<TInput, TOutput> CompleteWith(Func<TOutput> outputFactory)
+    {
+        _definition.Root.EnsureMutable();
+        if (outputFactory is null)
+        {
+            throw new ArgumentNullException(nameof(outputFactory));
+        }
+
+        ScheduleOutput<TInput, TOutput> adapter =
+            (in TInput _) => outputFactory();
+        _definition.CompletionFactories.Add(adapter);
         return this;
     }
 
@@ -490,8 +534,15 @@ public sealed class ScheduleBuilder<TInput, TOutput>
         string id,
         ScheduleStep<TInput> step)
     {
+        _definition.Root.EnsureMutable();
+        BuilderArgument.ValidateId(id, nameof(id));
+        if (step is null)
+        {
+            throw new ArgumentNullException(nameof(step));
+        }
+
         EnsureStandardLayout();
-        ScheduleNode node = Step(id, step);
+        ScheduleNode node = _definition.AddNode(id, step);
         switch (region)
         {
             case StandardLogicRegion.Ingest:

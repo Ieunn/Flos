@@ -148,7 +148,9 @@ public sealed class RuntimeDiagnostics
 /// <summary>Observes synchronous boundaries of compiled Schedule nodes.</summary>
 public interface INodeProbe
 {
-    /// <summary>Attaches the borrowed probe to one frozen Runtime Plan before Build returns.</summary>
+    /// <summary>
+    /// Attaches the borrowed probe during accepted Start, before Modules and node boundaries.
+    /// </summary>
     /// <param name="plan">The exact frozen Plan used to interpret later boundary indices.</param>
     void OnAttached(RuntimePlan plan);
 
@@ -315,8 +317,12 @@ public sealed partial class GameRuntime
 
         try
         {
-            // Builder freeze precedes this borrowed callback. No Runtime lock is held.
-            probe.OnAttached(Plan);
+            // Start has committed Starting, Builder freeze is complete, and no Runtime lock
+            // is held. Joining shutdown from this Runtime-owned callback is rejected.
+            using (EnterRuntimeOwnedCallback())
+            {
+                probe.OnAttached(Plan);
+            }
         }
         catch (Exception error)
         {

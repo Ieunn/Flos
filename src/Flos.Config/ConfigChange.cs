@@ -5,6 +5,7 @@ namespace Flos.Config
     /// </summary>
     /// <typeparam name="T">The deeply immutable project configuration root type.</typeparam>
     public sealed class ConfigChange<T>
+        where T : class
     {
         private ConfigSnapshot<T>? _previous;
 

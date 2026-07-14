@@ -9,6 +9,10 @@
 新建运行时从 `Ready` 状态开始。`StartAsync` 按编译后的依赖顺序启动模块。启动失败或启动期间
 收到关闭请求时，运行时会回滚所有已经到达相应清理边界的模块。启动成功后进入 `Running`。
 
+配置了 `INodeProbe` 时，首次被接受的 `StartAsync` 进入 `Starting` 后，会在模块启动和任何节点
+边界之前调用一次 `OnAttached`。该回调异常会被隔离并禁用探针，不会使启动失败。若 Runtime 在
+`Ready` 状态直接释放，则不会附加探针；Build 本身不调用项目代码。
+
 `RequestStop` 停止接收新的调度调用和异步操作，并发起清理但不等待完成。`StopAsync` 发起同一
 转换，随后等待已接收工作、逆序模块停止和资源释放。`DisposeAsync` 完成必要的停止工作，最终
 进入 `Disposed`。多个停止或释放调用共享已经开始的清理过程。
@@ -55,16 +59,19 @@
 `ModuleOperations` 承载，结果从后续输入边界返回。本次调用依赖的作业必须在节点返回前完成等待。
 
 默认的 `BindOnFirstRun` 策略会将后续执行绑定到首次成功进入调用的托管线程。
-`AnyThread` 允许顺序调用来自不同托管线程。该策略不会使项目对象自动获得线程安全性，
+`SerializedAnyThread` 允许顺序调用来自不同托管线程。该策略不会使项目对象自动获得线程安全性，
 也不允许并发或重入执行。
 
-一次调用返回扁平的 `RunResult<TOutput>`：
+一次调用返回判别式 `RunResult<TOutput>`：
 
 | 状态 | 含义 |
 |---|---|
-| `Completed` | 全部节点和输出工厂执行成功；`TryGetOutput` 返回输出，`ScheduleId`/`Sequence` 标识提交 |
+| `Completed` | 全部节点和输出工厂执行成功；`TryGetCompleted` 返回同一次提交的 `CompletedRun<TOutput>` |
 | `Faulted` | 运行时已经记录来自调度执行或已接收操作的首个故障，结果携带缓存的 `RuntimeFault` |
 | `Invalid` | 结果结构的默认值；Core 不会返回此状态 |
+
+`CompletedRun<TOutput>` 将 `ScheduleId`、`Sequence` 与 `Output` 放在同一个成功分支中。调用方应先
+成功取得该分支，再读取其中的提交元数据和输出；故障分支通过 `TryGetFault` 取得。
 
 启动前执行、违反线程亲和要求等调用方契约错误会同步抛出异常。项目代码异常会被记录为运行时
 故障，两类失败应分别处理。
@@ -90,7 +97,7 @@
 
 ## 有界跨线程交接
 
-`BoundedInbox<T>` 接收多个生产者的写入，并向一个消费者提供分离批次。`Write` 返回
+`BoundedInbox<T>` 接收多个生产者的写入，并向一个消费者提供分离批次。`TryWrite` 返回
 `Accepted`、`Full` 或 `Closed`，不会等待可用容量，但可能短暂等待收件箱的内部同步。消费者调用 `DetachAll`，在同步作用域内处理
 返回的 `InboxBatch<T>`，释放该批次后才能再次分离。
 

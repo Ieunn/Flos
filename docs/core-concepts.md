@@ -38,17 +38,22 @@ the only point that validates and compiles the full static structure. The result
 
 - one `GameRuntime` that owns the compiled instance;
 - one immutable `RuntimePlan` exposed by that Runtime;
-- typed Schedule handles obtained through `GameRuntime.GetHandle`.
+- typed Schedule handles obtained through `GameRuntime.Bind`.
 
 The successful build freezes all related tokens and clears their payload references. Structural
 changes require a new builder and a new Runtime. This keeps runtime execution free from graph
 discovery and string-based service lookup, while retaining a builder cannot accidentally retain a
 second copy of every delegate and owned resource.
 
-When a borrowed `INodeProbe` is configured, a successful build freezes the tree and calls
-`OnAttached` with the completed `RuntimePlan` before returning. Probe exceptions are isolated and
-disable that probe. Build performs no Schedule, lifecycle, I/O, clock, or task work; probe
-attachment is its single user callback.
+After `Build()` returns the `GameRuntime`, `Bind(scheduleSpec)` converts an exact Schedule
+declaration token into its typed execution handle. Small and large applications use the same
+workflow. Scaling a composition only adds Modules, Schedule specs, and handles; it does not replace
+the lifecycle or invocation model.
+
+Build invokes no project callbacks. When a borrowed `INodeProbe` is configured, an accepted
+`StartAsync` calls `OnAttached` with the completed `RuntimePlan` while the Runtime is Starting,
+before Module startup or any node boundary. Probe exceptions are isolated and disable that probe.
+A Runtime disposed directly from Ready never attaches its probe.
 
 ## Project objects remain ordinary C# objects
 
@@ -58,17 +63,23 @@ do not need a Flos base class, attribute, proxy, or reflection-based registratio
 Projects can isolate engine or platform types at their chosen boundary while keeping portable
 rules in plain C#.
 
+Identifiers describe compiled plans and diagnostics, but they are not a runtime service locator.
+Module dependencies and Schedule-node edges are connected with builder tokens. A Schedule exposed
+to host code can use a centralized `static readonly ScheduleId`, pass it to the typed `Schedule`
+overload, and later verify the same public identity through `ScheduleHandle.Id`.
+
 Flos does not supply a dependency-injection container, service locator, global Runtime singleton,
 event bus, entity model, serializer, renderer, or networking stack. A project may select separate
 libraries for those concerns.
 
 ## Completion is an explicit commit point
 
-One Schedule invocation has a typed input and one `ScheduleOutput<TInput,TOutput>`. The output
-factory runs only after all compiled steps complete and receives the same input by read-only
-reference. A `RunResult<T>` with `Status == Completed` is the commit point visible to the host. If execution
-faults, Flos returns the cached `RuntimeFault` and no completed output is created for that
-invocation.
+One Schedule invocation has a typed input and one completion factory. `CompleteWith` accepts either
+an input-independent `Func<TOutput>` or a `ScheduleOutput<TInput,TOutput>` that receives the same
+input by read-only reference. The factory runs only after all compiled steps complete. A
+`CompletedRun<T>` obtained through `RunResult<T>.TryGetCompleted` is the commit point visible to the
+host. If execution faults, Flos returns the cached `RuntimeFault` and no completed value is created
+for that invocation.
 
 Flos treats an output as an opaque project value. It does not copy, freeze, pool, or extend the
 value's lifetime. If an output references storage that a later invocation reuses, the host must
@@ -76,7 +87,7 @@ consume or copy it before the next call.
 
 The commit point controls the outcome and Schedule sequence. Project memory, a configuration
 publication, and effects already sent to native systems keep their own semantics when a later node
-or output factory fails.
+or completion factory fails.
 
 ## Ownership is explicit
 

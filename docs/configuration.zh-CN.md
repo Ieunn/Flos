@@ -19,6 +19,9 @@ public sealed record GameConfig(int MaximumHealth, int DamagePerHit);
 
 `Flos.Config` 不会复制或冻结对象图。
 
+`ConfigSlot<T>` 及其快照、变更和提案令牌要求 `T` 是引用类型，从而以一个原子引用发布完整根对象。
+深度不可变仍是应用程序契约，不会由该泛型约束自动产生。
+
 ## 验证候选值
 
 ```csharp
@@ -31,7 +34,7 @@ static IReadOnlyList<ConfigValidationIssue> Validate(GameConfig value)
 
     if (value.MaximumHealth <= 0)
     {
-        issues.Add(new ConfigValidationIssue(
+        issues.Add(ConfigValidationIssue.At(
             "maximumHealth",
             "must-be-positive",
             "Maximum health must be greater than zero."));
@@ -39,10 +42,17 @@ static IReadOnlyList<ConfigValidationIssue> Validate(GameConfig value)
 
     if (value.DamagePerHit < 0)
     {
-        issues.Add(new ConfigValidationIssue(
+        issues.Add(ConfigValidationIssue.At(
             "damagePerHit",
             "must-be-nonnegative",
             "Damage cannot be negative."));
+    }
+
+    if (value.DamagePerHit > value.MaximumHealth)
+    {
+        issues.Add(ConfigValidationIssue.Root(
+            "damage-exceeds-health",
+            "Damage per hit cannot exceed maximum health."));
     }
 
     return issues;
@@ -59,14 +69,14 @@ var slot = new ConfigSlot<GameConfig>(
 不同调用方执行 `Stage` 时，验证器可能并发运行，因此验证器必须满足线程安全要求，并避免修改
 共享状态。
 
-## 从生产者暂存
+## 同步候选值：直接暂存
 
 ```csharp
 ConfigStageResult result = slot.Stage(candidate);
 
 switch (result.Status)
 {
-    case ConfigStageStatus.Accepted:
+    case ConfigStageStatus.Staged:
         break;
     case ConfigStageStatus.Superseded:
         break;
@@ -76,8 +86,38 @@ switch (result.Status)
 }
 ```
 
-每次调用都会在验证前取得单调递增的候选序号。较早且耗时更长的候选值不能覆盖已经先完成的
-较新有效候选值。验证失败也不会移除已经等待发布的有效值。null 候选值会在分配序号前被拒绝。
+`Stage(candidate)` 适合候选值已经就绪，并且调用顺序就是希望保留的来源顺序。它先分配单调递增的
+提案序号，再在调用线程验证候选值。验证失败不会移除已经等待发布的有效值；分配后验证失败或
+验证器抛出异常只会留下合法的序号空洞。
+
+## 异步解码：在来源到达时保留顺序
+
+若文件通知、网络响应或编辑器事件会在收到后异步解码，不能把“谁先解码完成”误当成“谁最后
+到达”。收到来源事件时立即调用 `BeginProposal`，并把令牌带过异步边界：
+
+```csharp
+async Task ReceiveAsync(ConfigSourceEvent sourceEvent)
+{
+    ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+    GameConfig candidate = await DecodeAsync(sourceEvent);
+
+    ConfigStageResult result = slot.Stage(proposal, candidate);
+    switch (result.Status)
+    {
+        case ConfigStageStatus.Staged:
+            break;
+        case ConfigStageStatus.Superseded:
+            break;
+        case ConfigStageStatus.Rejected:
+            Report(result.Issues);
+            break;
+    }
+}
+```
+
+`ConfigProposalToken<T>` 记录来源到达时分配的序号。即使较新的来源先解码并暂存，随后完成的旧来源
+也只会得到 `Superseded`，不能覆盖它。只有有效提案参与 latest-valid-wins：较新的无效候选不会
+清除较早的有效候选。令牌只属于创建它的 `ConfigSlot<T>`；默认令牌或其他 Slot 的令牌会被拒绝。
 
 ## 由单一权威写入方发布
 
