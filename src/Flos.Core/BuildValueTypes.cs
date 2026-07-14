@@ -66,36 +66,13 @@ public readonly struct Unit : IEquatable<Unit>
     /// <inheritdoc/>
     public override int GetHashCode() => 0;
 
+    /// <inheritdoc/>
+    public override string ToString() => "()";
+
     /// <summary>Reports equality because every Unit value is the same value.</summary>
     public static bool operator ==(Unit left, Unit right) => true;
 
     /// <summary>Reports inequality; every Unit value is the same value.</summary>
     public static bool operator !=(Unit left, Unit right) => false;
-}
-
-/// <summary>
-/// Carries the identity of a node declaration back to its owning Schedule builder.
-/// </summary>
-/// <remarks>
-/// This is an opaque Build token. Its default value is invalid, and it has no public
-/// equality, serialization, or runtime lookup contract.
-/// </remarks>
-public readonly struct NodeRef
-{
-    private readonly ScheduleDefinition? _schedule;
-    private readonly int _nodeOrdinal;
-
-    internal NodeRef(ScheduleDefinition schedule, int nodeOrdinal)
-    {
-        _schedule = schedule;
-        _nodeOrdinal = nodeOrdinal;
-    }
-
-    internal ScheduleDefinition? Schedule => _schedule;
-
-    internal int NodeOrdinal => _nodeOrdinal;
-
-    internal bool SameToken(NodeRef other) =>
-        ReferenceEquals(_schedule, other._schedule) && _nodeOrdinal == other._nodeOrdinal;
 }
 }

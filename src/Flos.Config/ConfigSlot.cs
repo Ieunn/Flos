@@ -71,6 +71,9 @@ namespace Flos.Config
         /// </summary>
         public ConfigSnapshot<T> Current => Volatile.Read(ref _current);
 
+        /// <summary>Gets the value from the latest atomically published snapshot.</summary>
+        public T CurrentValue => Volatile.Read(ref _current).Value;
+
         /// <summary>
         /// Allocates a proposal sequence, validates a candidate on the caller thread, and
         /// atomically attempts to make a valid candidate the latest pending proposal.
@@ -89,28 +92,35 @@ namespace Flos.Config
         /// </remarks>
         public ConfigStageResult Stage(T candidate)
         {
-            // Allocation is the first Stage action so every exceptional path preserves the
-            // same sequence-before-validation ordering contract.
-            long sequence = AllocateProposalSequence();
             if (candidate is null)
             {
                 throw new ArgumentNullException(nameof(candidate));
             }
 
+            long sequence = AllocateProposalSequence();
             IReadOnlyList<ConfigValidationIssue> issues = ValidateAndFreeze(candidate);
             if (issues.Count != 0)
             {
                 return new ConfigStageResult(ConfigStageStatus.Rejected, sequence, issues);
             }
 
+            StageState observed = Volatile.Read(ref _stageState);
+            if (sequence <= observed.HighestAcceptedValidSequence)
+            {
+                return new ConfigStageResult(
+                    ConfigStageStatus.Superseded,
+                    sequence,
+                    issues);
+            }
+
             // Apply is an exact-zero-allocation path. Preallocate its snapshot, change, and
-            // no-pending CAS successor here on the explicitly allocatable Stage path.
+            // immutable CAS successor here on the explicitly allocatable Stage path.
             var pending = new PendingProposal(candidate, sequence);
             var accepted = new ConfigStageResult(ConfigStageStatus.Accepted, sequence, issues);
+            StageState replacement = StageState.CreateWithPending(sequence, pending);
 
             while (true)
             {
-                StageState observed = Volatile.Read(ref _stageState);
                 if (sequence <= observed.HighestAcceptedValidSequence)
                 {
                     return new ConfigStageResult(
@@ -119,13 +129,14 @@ namespace Flos.Config
                         issues);
                 }
 
-                StageState replacement = StageState.CreateWithPending(sequence, pending);
-                if (ReferenceEquals(
-                        Interlocked.CompareExchange(ref _stageState, replacement, observed),
-                        observed))
+                StageState winner =
+                    Interlocked.CompareExchange(ref _stageState, replacement, observed);
+                if (ReferenceEquals(winner, observed))
                 {
                     return accepted;
                 }
+
+                observed = winner;
             }
         }
 

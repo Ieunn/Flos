@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Threading;
 
 namespace Flos
 {
@@ -105,65 +104,6 @@ public readonly struct ScheduleEdge
     public int AfterNodeIndex { get; }
 }
 
-/// <summary>Represents the successful result of static Runtime composition.</summary>
-public sealed class RuntimeBuild
-{
-    internal RuntimeBuild(GameRuntime runtime, BuilderRoot source)
-    {
-        Runtime = runtime;
-        Source = source;
-    }
-
-    /// <summary>Gets the Runtime that owns this Build's frozen Plan and compiled state.</summary>
-    public GameRuntime Runtime { get; }
-
-    /// <summary>Returns the one typed execution Handle for a Schedule compiled by this Build.</summary>
-    /// <typeparam name="TInput">The Schedule input type.</typeparam>
-    /// <typeparam name="TOutput">The Schedule completed-output type.</typeparam>
-    /// <param name="schedule">The exact frozen Schedule builder token from this Build.</param>
-    /// <returns>The stable Handle cached for that compiled Schedule.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="schedule"/> is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="schedule"/> belongs to another builder or Build.
-    /// </exception>
-    public ScheduleHandle<TInput, TOutput> Bind<TInput, TOutput>(
-        ScheduleBuilder<TInput, TOutput> schedule)
-    {
-        if (schedule is null)
-        {
-            throw new ArgumentNullException(nameof(schedule));
-        }
-
-        ScheduleDefinition<TInput, TOutput> definition = schedule.Definition;
-        int scheduleIndex = definition.RegistrationOrdinal;
-        if (!ReferenceEquals(definition.Root, Source) ||
-            scheduleIndex < 0 ||
-            scheduleIndex >= Runtime.Compiled.Schedules.Length ||
-            !ReferenceEquals(Source.Schedules[scheduleIndex], definition))
-        {
-            throw new ArgumentException(
-                "The Schedule token was not compiled by this RuntimeBuild.",
-                nameof(schedule));
-        }
-
-        CompiledSchedule compiled = Runtime.Compiled.Schedules[scheduleIndex];
-        lock (compiled)
-        {
-            if (compiled.Handle is null)
-            {
-                compiled.Handle = new ScheduleHandle<TInput, TOutput>(
-                    Runtime,
-                    compiled,
-                    Runtime.Plan.Schedules[scheduleIndex]);
-            }
-
-            return (ScheduleHandle<TInput, TOutput>)compiled.Handle;
-        }
-    }
-
-    internal BuilderRoot Source { get; }
-}
-
 /// <summary>Owns the frozen Plan and compiled static state for one game-logic instance.</summary>
 public sealed partial class GameRuntime
 {
@@ -183,6 +123,43 @@ public sealed partial class GameRuntime
     /// <summary>Gets the immutable static Runtime Plan.</summary>
     public RuntimePlan Plan { get; }
 
+    /// <summary>Returns the stable typed Handle for a Schedule compiled by this Runtime.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="schedule"/> is null.</exception>
+    /// <exception cref="ArgumentException">The Schedule belongs to another build.</exception>
+    public ScheduleHandle<TInput, TOutput> GetHandle<TInput, TOutput>(
+        ScheduleBuilder<TInput, TOutput> schedule)
+    {
+        if (schedule is null)
+        {
+            throw new ArgumentNullException(nameof(schedule));
+        }
+
+        ScheduleDefinition<TInput, TOutput> definition = schedule.Definition;
+        int scheduleIndex = definition.RegistrationOrdinal;
+        if (!ReferenceEquals(definition.BuildToken, Compiled.BuildToken) ||
+            scheduleIndex < 0 ||
+            scheduleIndex >= Compiled.Schedules.Length)
+        {
+            throw new ArgumentException(
+                "The Schedule was not compiled by this Runtime.",
+                nameof(schedule));
+        }
+
+        CompiledSchedule compiled = Compiled.Schedules[scheduleIndex];
+        lock (compiled)
+        {
+            if (compiled.Handle is null)
+            {
+                compiled.Handle = new ScheduleHandle<TInput, TOutput>(
+                    this,
+                    compiled,
+                    Plan.Schedules[scheduleIndex]);
+            }
+
+            return (ScheduleHandle<TInput, TOutput>)compiled.Handle;
+        }
+    }
+
     internal CompiledRuntime Compiled { get; }
 }
 
@@ -193,13 +170,15 @@ internal sealed class CompiledRuntime
         CompiledSchedule[] schedules,
         ExecutionThreadPolicy executionThreadPolicy,
         bool isNodeTrackingEnabled,
-        INodeProbe? nodeProbe)
+        INodeProbe? nodeProbe,
+        BuildToken buildToken)
     {
         Modules = modules;
         Schedules = schedules;
         ExecutionThreadPolicy = executionThreadPolicy;
         IsNodeTrackingEnabled = isNodeTrackingEnabled;
         NodeProbe = nodeProbe;
+        BuildToken = buildToken;
     }
 
     internal CompiledModule[] Modules { get; }
@@ -211,6 +190,8 @@ internal sealed class CompiledRuntime
     internal bool IsNodeTrackingEnabled { get; }
 
     internal INodeProbe? NodeProbe { get; set; }
+
+    internal BuildToken BuildToken { get; }
 
     internal void ReleaseTerminalReferencesUnderLock()
     {
@@ -253,8 +234,8 @@ internal sealed class CompiledSchedule
 
     internal long LastCompletedSequence
     {
-        get => Interlocked.Read(ref _lastCompletedSequence);
-        set => Interlocked.Exchange(ref _lastCompletedSequence, value);
+        get => _lastCompletedSequence;
+        set => _lastCompletedSequence = value;
     }
 
     internal void ReleaseTerminalReferencesUnderLock()

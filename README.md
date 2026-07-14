@@ -46,30 +46,32 @@ using Flos;
 var builder = new RuntimeBuilder();
 ScheduleBuilder<int, int> score = builder.Schedule<int, int>("score");
 
-int total = 0;
-score.Add("score.add", (in int value) => total += value);
-score.CompleteWith(() => total);
+score.Step("score.validate", static (in int value) =>
+{
+    if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
+});
+score.SetOutput(static (in int value) => checked(value * 2));
 
-RuntimeBuild build = builder.Build();
-ScheduleHandle<int, int> handle = build.Bind(score);
+GameRuntime runtime = builder.Build();
+ScheduleHandle<int, int> handle = runtime.GetHandle(score);
 
 try
 {
-    await build.Runtime.StartAsync();
+    await runtime.StartAsync();
 
-    RunOutcome<int> outcome = handle.Run(3);
-    if (outcome.TryGetCompleted(out CompletedRun<int> completed))
+    RunResult<int> result = handle.Run(3);
+    if (result.TryGetOutput(out int output))
     {
-        Console.WriteLine(completed.Output);
+        Console.WriteLine(output);
     }
-    else if (outcome.TryGetFault(out RuntimeFault? fault))
+    else if (result.TryGetFault(out RuntimeFault? fault))
     {
         Console.Error.WriteLine(fault.Exception);
     }
 }
 finally
 {
-    await build.Runtime.DisposeAsync();
+    await runtime.DisposeAsync();
 }
 ```
 

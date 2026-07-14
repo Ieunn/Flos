@@ -12,17 +12,19 @@ documentation contains the exact contract for every member.
 | `RuntimeBuilder` | Declare Modules, Schedules, execution policy, and optional Core observation |
 | `ModuleBuilder` | Declare lifetime dependencies, hooks, and owned resources |
 | `ScheduleBuilder<TInput,TOutput>` | Declare a typed node graph and its output factory |
-| `StandardLogicLayout<TInput>` | Create ordered ingestion, simulation, and observation regions |
-| `NodeRef` | Identify one build-time node when declaring edges and associations |
-| `RuntimeBuild` | Hold a successful Runtime build and bind exact Schedule tokens |
-| `RuntimePlan`, `ModulePlan`, `SchedulePlan`, `NodePlan` | Inspect immutable compiled structure |
+| `ScheduleNode` | Compose local `Before`, `After`, and Module association metadata |
+| `RuntimePlan`, `ModulePlan`, `SchedulePlan`, `NodePlan`, `ScheduleEdge` | Inspect immutable compiled structure |
+| `ScheduleId` | Carry an ordinal, stable Schedule identifier |
 | `BuildException`, `BuildError`, `BuildErrorCodes` | Report aggregated static composition errors through stable codes and ID schemas |
 
-`Build()` is the validation and compilation boundary. `RuntimeBuild.Bind` uses the exact builder
-token and does not perform lookup by string or type.
+`Build()` is the validation and compilation boundary and returns `GameRuntime` directly.
+`GameRuntime.GetHandle` uses the exact Schedule token and does not perform lookup by string or type.
+Successful Build freezes the tokens and releases their payload references; the Runtime owns the
+compiled delegates and resources.
 
 `BuildError.RelatedIds` uses the following positional schemas. `CyclePath` is empty except for cycle
-codes, where it repeats the first ID at the end to form a closed path.
+codes, where it repeats the first ID at the end to form a closed path. `Message` and `ToString()` are
+for people; only `Code` and the documented ID schema are machine contracts.
 
 | `BuildErrorCodes` constant | `RelatedIds` positions |
 |---|---|
@@ -44,6 +46,7 @@ codes, where it repeats the first ID at the end to form a closed path.
 | Type | Responsibility |
 |---|---|
 | `GameRuntime` | Start, request or join shutdown, dispose, expose the compiled plan, and publish the first Runtime fault |
+| `ModuleStartHook`, `ModuleStopHook` | Define Task-returning asynchronous lifecycle hooks |
 | `ModuleStartContext` | Transfer ownership of resources created during Module startup |
 | `ModuleOperations` | Admit and observe Runtime-owned asynchronous operations |
 | `LifecycleStartException` | Preserve the startup failure and ordered rollback failures |
@@ -57,14 +60,16 @@ resources are registered through the corresponding `ModuleStartContext` methods.
 | Type | Responsibility |
 |---|---|
 | `ScheduleHandle<TInput,TOutput>` | Execute one compiled Schedule synchronously |
-| `ScheduleStep<TInput>` | Define a synchronous node through a read-only `in` input parameter |
-| `RunOutcome<TOutput>` | Discriminate completed output from a Runtime fault |
-| `CompletedRun<TOutput>` | Carry Schedule ID, committed sequence, and project output |
+| `ScheduleHandleExtensions` | Invoke a Unit-input Schedule without spelling a Unit argument |
+| `ScheduleStep<TInput>`, `ScheduleOutput<TInput,TOutput>` | Define synchronous steps and output through a read-only `in` input parameter |
+| `RunResult<TOutput>`, `RunStatus` | Carry completed output metadata or the cached Runtime fault |
+| `Unit` | Represent absent Schedule input or business output |
 | `RuntimeFault` | Preserve the first committed execution or managed-operation fault |
+| `RuntimeFaultKind` | Identify the source category of a Runtime fault |
 | `ExecutionThreadPolicy` | Select bound-thread or sequential-any-thread admission |
 
-Core returns only the `Completed` and `Faulted` outcome arms. The default result struct has
-`RunStatus.Invalid` and should not be treated as a successful result.
+Core returns only `Completed` and `Faulted`. `TryGetOutput` is the short successful path;
+`ScheduleId` and `Sequence` describe that commit. The default result has `RunStatus.Invalid`.
 
 ## Cross-thread handoff and time
 
@@ -81,8 +86,9 @@ Core returns only the `Completed` and `Faulted` outcome arms. The default result
 |---|---|
 | `RuntimeDiagnostics` | Capture a frozen best-effort view of dynamic Runtime state |
 | `INodeProbe` | Observe real compiled node boundaries synchronously |
+| `NodeBoundary`, `NodeBoundaryKind` | Describe one synchronous probe callback boundary |
 | `ExecutionLocation`, `ExecutionStepKind` | Identify a tracked execution location |
-| `OutstandingOperation` | Describe one accepted managed operation in diagnostics |
+| `ScheduleStatus`, `OutstandingOperation` | Describe Schedule progress and accepted operations in diagnostics |
 
 Observation is part of Core's neutral contract. Core does not read a clock or require a separate
 diagnostics package.
@@ -95,6 +101,7 @@ diagnostics package.
 | `ConfigSnapshot<T>` | Carry an immutable published revision and root reference |
 | `ConfigChange<T>` | Carry previous and current snapshots plus the winning proposal sequence |
 | `ConfigStageResult` | Report accepted, superseded, or rejected staging |
+| `ConfigStageStatus` | Identify one staging result arm |
 | `ConfigValidationIssue` | Describe one validation problem using path, code, and message |
 | `ConfigValidationException` | Report an invalid initial root |
 

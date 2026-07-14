@@ -34,8 +34,9 @@ cleanup sequence through the Runtime API.
 
 ## Modules and managed operations
 
-A Module describes lifetime and ownership. Its start hook receives a `ModuleStartContext`, which
-can take ownership of resources and exposes that Module's `ModuleOperations` set.
+A Module describes lifetime and ownership. Lifecycle hooks return ordinary `Task` values. Its
+start hook receives a `ModuleStartContext`, which can take ownership of resources and exposes that
+Module's `ModuleOperations` set.
 
 The start context belongs to the structured execution of its hook. Ownership calls that reach the
 Runtime before the hook's terminal seal transfer immediately; retained or concurrently racing use
@@ -69,15 +70,15 @@ host coroutine/awaitable facility or `ModuleOperations`; results return through 
 input boundary. Jobs needed by the current invocation must be joined before the node returns.
 
 The default `BindOnFirstRun` policy binds successful execution to the managed thread that wins the
-first admission. `SerializedAnyThread` allows later sequential invocations on different managed
+first admission. `AnyThread` allows later sequential invocations on different managed
 threads. It does not make project objects thread-safe and does not permit concurrent or reentrant
 execution.
 
-An invocation returns a `RunOutcome<TOutput>`:
+An invocation returns a flat `RunResult<TOutput>`:
 
 | Status | Meaning |
 |---|---|
-| `Completed` | Every node and the output factory completed; the result carries `CompletedRun<TOutput>` |
+| `Completed` | Every node and the output factory completed; `TryGetOutput` returns the output and `ScheduleId`/`Sequence` identify the commit |
 | `Faulted` | The Runtime already has a first fault from Schedule execution or an accepted operation; the result carries that cached `RuntimeFault` |
 | `Invalid` | The default value of the result struct; Core does not return this status |
 
@@ -88,6 +89,10 @@ Completed output and sequence form a Core control-plane commit. A failed invocat
 project state writes, a `ConfigSlot` publication, or effects already sent to engine and platform
 APIs. Projects place irreversible presentation effects after a completed outcome when that ordering
 matters.
+
+Once an invocation passes admission, it runs to its boundary even if Stop or a background fault
+arrives concurrently. A successfully produced output commits before that pending background fault;
+the fault signal becomes visible before shutdown can pass the invocation drain.
 
 ## Fault observation
 
@@ -108,7 +113,8 @@ parsing contract.
 ## Bounded cross-thread handoff
 
 `BoundedInbox<T>` accepts writes from multiple producers and provides detached batches to one
-consumer. `TryWrite` reports `Accepted`, `Full`, or `Closed`; it never waits for capacity. The
+consumer. `Write` reports `Accepted`, `Full`, or `Closed`; it never waits for capacity, though it
+may briefly wait for the inbox's internal synchronization. The
 consumer calls `DetachAll`, processes the returned `InboxBatch<T>` synchronously, and disposes the
 batch before detaching another.
 
@@ -145,7 +151,9 @@ location, while an `INodeProbe` can observe node boundaries synchronously. Core 
 diagnostic clock or require an external diagnostics package.
 
 With tracking and probing disabled, Core keeps the direct precompiled node loop and adds no
-per-node observation work. The Runtime callback scope used for lifecycle and managed-operation
+per-node observation work. A normal successful invocation uses one short admission lock and one
+short commit/release lock; project delegates never execute while either is held. The Runtime
+callback scope used for lifecycle and managed-operation
 cycle prevention stays on cold asynchronous paths and does not enter `Run`.
 
 For application-loop placement and teardown order, continue with

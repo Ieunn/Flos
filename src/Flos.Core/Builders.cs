@@ -38,6 +38,24 @@ public sealed class RuntimeBuilder
     /// <param name="id">The non-empty Schedule ID, preserved without normalization.</param>
     /// <returns>The Schedule declaration token.</returns>
     public ScheduleBuilder<TInput, TOutput> Schedule<TInput, TOutput>(string id)
+        => ScheduleCore<TInput, TOutput>(id, defaultOutputFactory: null);
+
+    /// <summary>Registers a typed Schedule whose completed output is <see cref="Unit"/>.</summary>
+    /// <typeparam name="TInput">The per-invocation input type.</typeparam>
+    /// <param name="id">The non-empty Schedule ID, preserved without normalization.</param>
+    /// <returns>The Schedule declaration token.</returns>
+    public ScheduleBuilder<TInput, Unit> Schedule<TInput>(string id) =>
+        ScheduleCore<TInput, Unit>(id, ScheduleDefaults<TInput>.UnitOutput);
+
+    /// <summary>Registers a parameterless Schedule whose input and output are both Unit.</summary>
+    /// <param name="id">The non-empty Schedule ID, preserved without normalization.</param>
+    /// <returns>The Schedule declaration token.</returns>
+    public ScheduleBuilder<Unit, Unit> Schedule(string id) =>
+        ScheduleCore<Unit, Unit>(id, ScheduleDefaults<Unit>.UnitOutput);
+
+    private ScheduleBuilder<TInput, TOutput> ScheduleCore<TInput, TOutput>(
+        string id,
+        Delegate? defaultOutputFactory)
     {
         _root.EnsureMutable();
         BuilderArgument.ValidateId(id, nameof(id));
@@ -45,7 +63,8 @@ public sealed class RuntimeBuilder
         var definition = new ScheduleDefinition<TInput, TOutput>(
             _root,
             id,
-            _root.Schedules.Count);
+            _root.Schedules.Count,
+            defaultOutputFactory);
         var schedule = new ScheduleBuilder<TInput, TOutput>(definition);
         _root.Schedules.Add(definition);
         return schedule;
@@ -66,7 +85,7 @@ public sealed class RuntimeBuilder
     {
         _root.EnsureMutable();
         if (policy != ExecutionThreadPolicy.BindOnFirstRun &&
-            policy != ExecutionThreadPolicy.SerializedAnyThread)
+            policy != ExecutionThreadPolicy.AnyThread)
         {
             throw new ArgumentOutOfRangeException(nameof(policy));
         }
@@ -135,9 +154,13 @@ public sealed class RuntimeBuilder
     /// Validates and compiles both static graphs, then freezes the complete builder tree.
     /// </summary>
     /// <returns>A Runtime backed by the immutable Plan and compiled static state.</returns>
+    /// <remarks>
+    /// A successful Build freezes its declaration tokens and releases their payload references;
+    /// the returned Runtime owns the compiled delegates, resources, and probe.
+    /// </remarks>
     /// <exception cref="BuildException">One or more static declarations are invalid.</exception>
     /// <exception cref="InvalidOperationException">This builder has already built successfully.</exception>
-    public RuntimeBuild Build()
+    public GameRuntime Build()
     {
         _root.EnsureMutable();
         return BuilderCompiler.Build(_root);
@@ -300,6 +323,14 @@ public sealed class ModuleBuilder
         _ownedResources.Add(declaration);
         Root.OwnershipDeclarations.Add(declaration);
     }
+
+    internal void ReleaseBuildReferences()
+    {
+        _dependencies.Clear();
+        _ownedResources.Clear();
+        _startHook = null;
+        _stopHook = null;
+    }
 }
 
 /// <summary>Executes one Schedule node synchronously with a read-only input reference.</summary>
@@ -311,15 +342,83 @@ public sealed class ModuleBuilder
 /// </remarks>
 public delegate void ScheduleStep<TInput>(in TInput input);
 
+/// <summary>Produces one completed Schedule output from the current invocation input.</summary>
+/// <typeparam name="TInput">The per-invocation input type.</typeparam>
+/// <typeparam name="TOutput">The completed output type.</typeparam>
+/// <param name="input">The same input passed to every step in this invocation.</param>
+public delegate TOutput ScheduleOutput<TInput, TOutput>(in TInput input);
+
+/// <summary>Represents one declared node and composes its local ordering metadata.</summary>
+public sealed class ScheduleNode
+{
+    internal ScheduleNode(ScheduleDefinition schedule, string id, int nodeOrdinal)
+    {
+        Schedule = schedule;
+        Id = id;
+        NodeOrdinal = nodeOrdinal;
+    }
+
+    /// <summary>Gets the node ID exactly as declared.</summary>
+    public string Id { get; }
+
+    /// <summary>Orders this node before <paramref name="other"/>.</summary>
+    /// <returns>This node, for local fluent composition.</returns>
+    public ScheduleNode Before(ScheduleNode other)
+    {
+        if (other is null)
+        {
+            throw new ArgumentNullException(nameof(other));
+        }
+
+        Schedule.Root.EnsureMutable();
+        Schedule.AddEdge(this, other);
+        return this;
+    }
+
+    /// <summary>Orders this node after <paramref name="other"/>.</summary>
+    /// <returns>This node, for local fluent composition.</returns>
+    public ScheduleNode After(ScheduleNode other)
+    {
+        if (other is null)
+        {
+            throw new ArgumentNullException(nameof(other));
+        }
+
+        Schedule.Root.EnsureMutable();
+        Schedule.AddEdge(other, this);
+        return this;
+    }
+
+    /// <summary>Associates this node with lifecycle Module metadata.</summary>
+    /// <returns>This node, for local fluent composition.</returns>
+    public ScheduleNode In(ModuleBuilder module)
+    {
+        if (module is null)
+        {
+            throw new ArgumentNullException(nameof(module));
+        }
+
+        Schedule.Root.EnsureMutable();
+        Schedule.AddAssociation(this, module);
+        return this;
+    }
+
+    internal ScheduleDefinition Schedule { get; }
+
+    internal int NodeOrdinal { get; }
+
+    internal bool SameToken(ScheduleNode other) =>
+        ReferenceEquals(Schedule, other.Schedule) && NodeOrdinal == other.NodeOrdinal;
+}
+
 /// <summary>Declares a typed Schedule DAG and its unique completion factory.</summary>
 /// <typeparam name="TInput">The per-invocation input type.</typeparam>
 /// <typeparam name="TOutput">The completed output type.</typeparam>
 public sealed class ScheduleBuilder<TInput, TOutput>
 {
     private readonly ScheduleDefinition<TInput, TOutput> _definition;
-    private StandardLogicLayout<TInput>? _standardLayout;
-    private NodeRef _inputApplied;
-    private NodeRef _simulationCompleted;
+    private ScheduleNode? _inputApplied;
+    private ScheduleNode? _simulationCompleted;
 
     internal ScheduleBuilder(ScheduleDefinition<TInput, TOutput> definition)
     {
@@ -332,7 +431,7 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     /// <param name="id">The non-empty node ID, unique within this Schedule.</param>
     /// <param name="step">The synchronous node delegate. Build never invokes it.</param>
     /// <returns>An opaque token for edges and Module metadata.</returns>
-    public NodeRef Add(string id, ScheduleStep<TInput> step)
+    public ScheduleNode Step(string id, ScheduleStep<TInput> step)
     {
         _definition.Root.EnsureMutable();
         BuilderArgument.ValidateId(id, nameof(id));
@@ -347,7 +446,7 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     /// <summary>Registers an ordinary, delegate-free ordering anchor.</summary>
     /// <param name="id">The non-empty anchor ID, unique within this Schedule.</param>
     /// <returns>An opaque token for edges and Module metadata.</returns>
-    public NodeRef Anchor(string id)
+    public ScheduleNode Anchor(string id)
     {
         _definition.Root.EnsureMutable();
         BuilderArgument.ValidateId(id, nameof(id));
@@ -356,7 +455,13 @@ public sealed class ScheduleBuilder<TInput, TOutput>
 
     /// <summary>Registers the factory that runs after every compiled node succeeds.</summary>
     /// <param name="outputFactory">The synchronous output factory. Build never invokes it.</param>
-    public void CompleteWith(Func<TOutput> outputFactory)
+    /// <returns>This Schedule builder.</returns>
+    /// <remarks>
+    /// For a Unit-output Schedule, one explicit factory replaces the implicit Unit factory.
+    /// Build reports multiple explicit factories as a composition error.
+    /// </remarks>
+    public ScheduleBuilder<TInput, TOutput> SetOutput(
+        ScheduleOutput<TInput, TOutput> outputFactory)
     {
         _definition.Root.EnsureMutable();
         if (outputFactory is null)
@@ -365,71 +470,38 @@ public sealed class ScheduleBuilder<TInput, TOutput>
         }
 
         _definition.CompletionFactories.Add(outputFactory);
+        return this;
     }
 
-    /// <summary>Declares one directed before-to-after node edge.</summary>
-    /// <param name="before">The predecessor token.</param>
-    /// <param name="after">The successor token.</param>
-    public void AddEdge(NodeRef before, NodeRef after)
-    {
-        _definition.Root.EnsureMutable();
-        _definition.AddEdge(before, after);
-    }
+    /// <summary>Registers a step in the canonical input-ingest region.</summary>
+    public ScheduleNode Ingest(string id, ScheduleStep<TInput> step) =>
+        AddStandardNode(StandardLogicRegion.Ingest, id, step);
 
-    /// <summary>Associates a Schedule node with lifecycle Module metadata.</summary>
-    /// <param name="node">The node token.</param>
-    /// <param name="module">The Module token whose affinity Build validates.</param>
-    public void AssociateWithModule(NodeRef node, ModuleBuilder module)
-    {
-        _definition.Root.EnsureMutable();
-        if (module is null)
-        {
-            throw new ArgumentNullException(nameof(module));
-        }
+    /// <summary>Registers a step in the canonical simulation region.</summary>
+    public ScheduleNode Simulate(string id, ScheduleStep<TInput> step) =>
+        AddStandardNode(StandardLogicRegion.Simulate, id, step);
 
-        _definition.AddAssociation(node, module);
-    }
+    /// <summary>Registers a step in the canonical observation region.</summary>
+    public ScheduleNode Observe(string id, ScheduleStep<TInput> step) =>
+        AddStandardNode(StandardLogicRegion.Observe, id, step);
 
-    /// <summary>
-    /// Installs and returns the canonical Ingest/Simulate/Observe ordering layout.
-    /// </summary>
-    /// <returns>The single layout associated with this Schedule builder.</returns>
-    public StandardLogicLayout<TInput> UseStandardLogicLayout()
-    {
-        _definition.Root.EnsureMutable();
-        if (_standardLayout is not null)
-        {
-            return _standardLayout;
-        }
-
-        _inputApplied = _definition.AddNode(
-            StandardLayoutIds.InputApplied,
-            step: null);
-        _simulationCompleted = _definition.AddNode(
-            StandardLayoutIds.SimulationCompleted,
-            step: null);
-        _definition.AddEdge(_inputApplied, _simulationCompleted);
-        _standardLayout = new StandardLogicLayout<TInput>(AddStandardNode);
-        return _standardLayout;
-    }
-
-    private NodeRef AddStandardNode(
+    private ScheduleNode AddStandardNode(
         StandardLogicRegion region,
         string id,
         ScheduleStep<TInput> step)
     {
-        NodeRef node = Add(id, step);
+        EnsureStandardLayout();
+        ScheduleNode node = Step(id, step);
         switch (region)
         {
             case StandardLogicRegion.Ingest:
-                AddEdge(node, _inputApplied);
+                node.Before(_inputApplied!);
                 break;
             case StandardLogicRegion.Simulate:
-                AddEdge(_inputApplied, node);
-                AddEdge(node, _simulationCompleted);
+                node.After(_inputApplied!).Before(_simulationCompleted!);
                 break;
             case StandardLogicRegion.Observe:
-                AddEdge(_simulationCompleted, node);
+                node.After(_simulationCompleted!);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(region));
@@ -437,33 +509,21 @@ public sealed class ScheduleBuilder<TInput, TOutput>
 
         return node;
     }
-}
 
-/// <summary>
-/// Registers ordinary nodes and edges in the canonical logic-pipeline regions.
-/// </summary>
-/// <typeparam name="TInput">The owning Schedule's input type.</typeparam>
-public sealed class StandardLogicLayout<TInput>
-{
-    private readonly Func<StandardLogicRegion, string, ScheduleStep<TInput>, NodeRef> _add;
-
-    internal StandardLogicLayout(
-        Func<StandardLogicRegion, string, ScheduleStep<TInput>, NodeRef> add)
+    private void EnsureStandardLayout()
     {
-        _add = add;
+        _definition.Root.EnsureMutable();
+        if (_inputApplied is not null)
+        {
+            return;
+        }
+
+        _inputApplied = _definition.AddNode(StandardLayoutIds.InputApplied, step: null);
+        _simulationCompleted = _definition.AddNode(
+            StandardLayoutIds.SimulationCompleted,
+            step: null);
+        _definition.AddEdge(_inputApplied, _simulationCompleted);
     }
-
-    /// <summary>Registers a node before the input-applied anchor.</summary>
-    public NodeRef Ingest(string id, ScheduleStep<TInput> step) =>
-        _add(StandardLogicRegion.Ingest, id, step);
-
-    /// <summary>Registers a node between the two standard anchors.</summary>
-    public NodeRef Simulate(string id, ScheduleStep<TInput> step) =>
-        _add(StandardLogicRegion.Simulate, id, step);
-
-    /// <summary>Registers a node after the simulation-completed anchor.</summary>
-    public NodeRef Observe(string id, ScheduleStep<TInput> step) =>
-        _add(StandardLogicRegion.Observe, id, step);
 }
 
 internal sealed class BuilderRoot
@@ -504,10 +564,37 @@ internal sealed class BuilderRoot
         }
     }
 
-    internal void Freeze()
+    internal void Freeze(BuildToken buildToken)
     {
         IsFrozen = true;
+        for (int index = 0; index < Schedules.Count; index++)
+        {
+            Schedules[index].BuildToken = buildToken;
+        }
     }
+
+    internal void ReleaseBuildReferences()
+    {
+        for (int index = 0; index < Modules.Count; index++)
+        {
+            Modules[index].ReleaseBuildReferences();
+        }
+
+        for (int index = 0; index < Schedules.Count; index++)
+        {
+            Schedules[index].ReleaseBuildReferences();
+        }
+
+        Modules.Clear();
+        Schedules.Clear();
+        ModuleTokenDeclarations.Clear();
+        OwnershipDeclarations.Clear();
+        NodeProbe = null;
+    }
+}
+
+internal sealed class BuildToken
+{
 }
 
 internal sealed class OwnedResourceDeclaration
@@ -533,11 +620,16 @@ internal abstract class ScheduleDefinition
     private readonly List<NodeModuleAssociation> _associations;
     private int _nextGraphDeclarationOrdinal;
 
-    protected ScheduleDefinition(BuilderRoot root, string id, int registrationOrdinal)
+    protected ScheduleDefinition(
+        BuilderRoot root,
+        string id,
+        int registrationOrdinal,
+        Delegate? defaultOutputFactory)
     {
         Root = root;
         Id = id;
         RegistrationOrdinal = registrationOrdinal;
+        DefaultOutputFactory = defaultOutputFactory;
         _nodes = new List<NodeDeclaration>();
         _edges = new List<NodeEdgeDeclaration>();
         _associations = new List<NodeModuleAssociation>();
@@ -558,18 +650,27 @@ internal abstract class ScheduleDefinition
 
     internal List<Delegate> CompletionFactories { get; }
 
+    internal Delegate? DefaultOutputFactory { get; private set; }
+
+    internal Delegate OutputFactory =>
+        CompletionFactories.Count == 0
+            ? DefaultOutputFactory!
+            : CompletionFactories[0];
+
+    internal BuildToken? BuildToken { get; set; }
+
     internal abstract Type InputType { get; }
 
     internal abstract Type OutputType { get; }
 
-    internal NodeRef AddNode(string id, Delegate? step)
+    internal ScheduleNode AddNode(string id, Delegate? step)
     {
         var node = new NodeDeclaration(this, id, _nodes.Count, step);
         _nodes.Add(node);
-        return new NodeRef(this, node.RegistrationOrdinal);
+        return new ScheduleNode(this, id, node.RegistrationOrdinal);
     }
 
-    internal void AddEdge(NodeRef before, NodeRef after)
+    internal void AddEdge(ScheduleNode before, ScheduleNode after)
     {
         for (int index = 0; index < _edges.Count; index++)
         {
@@ -586,7 +687,7 @@ internal abstract class ScheduleDefinition
             _nextGraphDeclarationOrdinal++));
     }
 
-    internal void AddAssociation(NodeRef node, ModuleBuilder module)
+    internal void AddAssociation(ScheduleNode node, ModuleBuilder module)
     {
         for (int index = 0; index < _associations.Count; index++)
         {
@@ -604,12 +705,25 @@ internal abstract class ScheduleDefinition
         Root.ModuleTokenDeclarations.Add(
             ModuleTokenDeclaration.ForAssociation(this, node, module));
     }
+
+    internal void ReleaseBuildReferences()
+    {
+        _nodes.Clear();
+        _edges.Clear();
+        _associations.Clear();
+        CompletionFactories.Clear();
+        DefaultOutputFactory = null;
+    }
 }
 
 internal sealed class ScheduleDefinition<TInput, TOutput> : ScheduleDefinition
 {
-    internal ScheduleDefinition(BuilderRoot root, string id, int registrationOrdinal)
-        : base(root, id, registrationOrdinal)
+    internal ScheduleDefinition(
+        BuilderRoot root,
+        string id,
+        int registrationOrdinal,
+        Delegate? defaultOutputFactory)
+        : base(root, id, registrationOrdinal, defaultOutputFactory)
     {
     }
 
@@ -643,30 +757,30 @@ internal sealed class NodeDeclaration
 
 internal readonly struct NodeEdgeDeclaration
 {
-    internal NodeEdgeDeclaration(NodeRef before, NodeRef after, int ordinal)
+    internal NodeEdgeDeclaration(ScheduleNode before, ScheduleNode after, int ordinal)
     {
         Before = before;
         After = after;
         Ordinal = ordinal;
     }
 
-    internal NodeRef Before { get; }
+    internal ScheduleNode Before { get; }
 
-    internal NodeRef After { get; }
+    internal ScheduleNode After { get; }
 
     internal int Ordinal { get; }
 }
 
 internal readonly struct NodeModuleAssociation
 {
-    internal NodeModuleAssociation(NodeRef node, ModuleBuilder module, int ordinal)
+    internal NodeModuleAssociation(ScheduleNode node, ModuleBuilder module, int ordinal)
     {
         Node = node;
         Module = module;
         Ordinal = ordinal;
     }
 
-    internal NodeRef Node { get; }
+    internal ScheduleNode Node { get; }
 
     internal ModuleBuilder Module { get; }
 
@@ -679,7 +793,7 @@ internal readonly struct ModuleTokenDeclaration
         ModuleBuilder? owner,
         ModuleBuilder module,
         ScheduleDefinition? schedule,
-        NodeRef node)
+        ScheduleNode? node)
     {
         Owner = owner;
         Module = module;
@@ -693,20 +807,27 @@ internal readonly struct ModuleTokenDeclaration
 
     internal ScheduleDefinition? Schedule { get; }
 
-    internal NodeRef Node { get; }
+    internal ScheduleNode? Node { get; }
 
     internal bool IsDependency => Owner is not null;
 
     internal static ModuleTokenDeclaration ForDependency(
         ModuleBuilder owner,
         ModuleBuilder dependency) =>
-        new ModuleTokenDeclaration(owner, dependency, schedule: null, default);
+        new ModuleTokenDeclaration(owner, dependency, schedule: null, node: null);
 
     internal static ModuleTokenDeclaration ForAssociation(
         ScheduleDefinition schedule,
-        NodeRef node,
+        ScheduleNode node,
         ModuleBuilder module) =>
         new ModuleTokenDeclaration(owner: null, module, schedule, node);
+}
+
+internal static class ScheduleDefaults<TInput>
+{
+    internal static readonly ScheduleOutput<TInput, Unit> UnitOutput = CreateUnit;
+
+    private static Unit CreateUnit(in TInput input) => Unit.Value;
 }
 
 internal enum StandardLogicRegion : byte

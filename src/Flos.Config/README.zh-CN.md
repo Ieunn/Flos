@@ -24,6 +24,8 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 {
     Use(change.Current.Value, change.Current.Revision);
 }
+
+GameConfig current = slot.CurrentValue;
 ```
 
 `Stage` 在调用线程执行项目验证器，冻结问题报告，并预先创建发布对象。`TryApplyLatest` 的发布

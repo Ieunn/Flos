@@ -47,6 +47,30 @@ public sealed partial class GameRuntime : IAsyncDisposable
     /// </remarks>
     public Task<RuntimeFault> WhenFaulted => _faultCompletion.Task;
 
+    /// <summary>Gets a coherent snapshot of the current lifecycle state.</summary>
+    public RuntimeState State
+    {
+        get
+        {
+            lock (_lifecycleGate)
+            {
+                return _lifecycleState;
+            }
+        }
+    }
+
+    /// <summary>Gets the first committed Runtime fault, or null before one commits.</summary>
+    public RuntimeFault? Fault
+    {
+        get
+        {
+            lock (_lifecycleGate)
+            {
+                return _runtimeFault;
+            }
+        }
+    }
+
     /// <summary>
     /// Starts Modules once in the exact stable topology exposed by <see cref="RuntimePlan"/>.
     /// </summary>
@@ -392,15 +416,14 @@ public sealed partial class GameRuntime : IAsyncDisposable
                     ModuleStartHook? hook = module.StartHook;
                     if (hook is not null)
                     {
-                        ValueTask returned;
+                        Task completion;
                         using (EnterRuntimeOwnedCallback())
                         {
-                            returned = hook(context, startupCancellation);
+                            completion = hook(context, startupCancellation) ??
+                                throw new InvalidOperationException(
+                                    "A Module Start hook returned null.");
                         }
 
-                        // Consume a custom source once outside the control lock, then
-                        // publish/probe only stable BCL Task state for Context sealing.
-                        Task completion = returned.AsTask();
                         lock (_lifecycleGate)
                         {
                             context.TrackHookCompletion(completion);
@@ -715,10 +738,12 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
         try
         {
-            ValueTask returned;
+            Task returned;
             using (EnterRuntimeOwnedCallback())
             {
-                returned = hook();
+                returned = hook() ??
+                    throw new InvalidOperationException(
+                        "A Module Stop hook returned null.");
             }
 
             await returned.ConfigureAwait(false);

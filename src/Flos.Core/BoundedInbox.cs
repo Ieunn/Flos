@@ -1,20 +1,24 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Flos
 {
 
-/// <summary>Describes the result of a non-blocking bounded-inbox write attempt.</summary>
+/// <summary>Describes the result of a synchronous bounded-inbox write.</summary>
 public enum InboxWriteResult : byte
 {
+    /// <summary>The default value, not produced by an inbox.</summary>
+    Invalid = 0,
+
     /// <summary>The item was appended to the active queue.</summary>
-    Accepted,
+    Accepted = 1,
 
     /// <summary>The active queue was at capacity and retained all existing items.</summary>
-    Full,
+    Full = 2,
 
     /// <summary>The inbox was closed or disposed and did not accept the item.</summary>
-    Closed
+    Closed = 3
 }
 
 /// <summary>
@@ -23,6 +27,9 @@ public enum InboxWriteResult : byte
 /// <typeparam name="T">The item type. Accepted reference items are not cloned or frozen.</typeparam>
 public sealed class BoundedInbox<T> : IDisposable
 {
+    private static readonly bool NeedsClearing =
+        RuntimeHelpers.IsReferenceOrContainsReferences<T>();
+
     private readonly object _gate;
     private T[] _activeBuffer;
     private T[]? _spareBuffer;
@@ -57,10 +64,10 @@ public sealed class BoundedInbox<T> : IDisposable
     /// <summary>Gets whether writes have been closed, including by disposal.</summary>
     public bool IsClosed => Volatile.Read(ref _isClosed);
 
-    /// <summary>Attempts to append an item without waiting for capacity.</summary>
+    /// <summary>Appends an item synchronously without waiting for capacity to become free.</summary>
     /// <param name="item">The item to append.</param>
     /// <returns>The accepted, full, or closed data result.</returns>
-    public InboxWriteResult TryWrite(T item)
+    public InboxWriteResult Write(T item)
     {
         lock (_gate)
         {
@@ -172,7 +179,11 @@ public sealed class BoundedInbox<T> : IDisposable
             _isDisposed = true;
             if (_activeCount != 0)
             {
-                Array.Clear(_activeBuffer, 0, _activeCount);
+                if (NeedsClearing)
+                {
+                    Array.Clear(_activeBuffer, 0, _activeCount);
+                }
+
                 _activeCount = 0;
             }
         }
@@ -192,7 +203,10 @@ public sealed class BoundedInbox<T> : IDisposable
                 throw new InvalidOperationException("The batch lease is stale or has already been returned.");
             }
 
-            Array.Clear(buffer, 0, count);
+            if (NeedsClearing)
+            {
+                Array.Clear(buffer, 0, count);
+            }
             _leaseOutstanding = false;
             _leasedBuffer = null;
             _leasedCount = 0;

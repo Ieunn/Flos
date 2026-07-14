@@ -37,12 +37,13 @@ Builders collect declarations while the application is assembling its object gra
 the only point that validates and compiles the full static structure. The result contains:
 
 - one `GameRuntime` that owns the compiled instance;
-- one immutable `RuntimePlan` for structural inspection;
-- typed Schedule handles obtained through `RuntimeBuild.Bind`.
+- one immutable `RuntimePlan` exposed by that Runtime;
+- typed Schedule handles obtained through `GameRuntime.GetHandle`.
 
-The successful build freezes all related builders. Structural changes require a new builder and a
-new Runtime. This keeps runtime execution free from graph discovery and string-based service
-lookup.
+The successful build freezes all related tokens and clears their payload references. Structural
+changes require a new builder and a new Runtime. This keeps runtime execution free from graph
+discovery and string-based service lookup, while retaining a builder cannot accidentally retain a
+second copy of every delegate and owned resource.
 
 When a borrowed `INodeProbe` is configured, a successful build freezes the tree and calls
 `OnAttached` with the completed `RuntimePlan` before returning. Probe exceptions are isolated and
@@ -51,7 +52,7 @@ attachment is its single user callback.
 
 ## Project objects remain ordinary C# objects
 
-Nodes are `ScheduleStep<TInput>` delegates registered at the composition root. Their `in` input
+Steps are `ScheduleStep<TInput>` delegates registered at the composition root. Their `in` input
 parameter is read-only and cannot be implemented by a C# `async` method or lambda. Domain objects
 do not need a Flos base class, attribute, proxy, or reflection-based registration mechanism.
 Projects can isolate engine or platform types at their chosen boundary while keeping portable
@@ -63,10 +64,11 @@ libraries for those concerns.
 
 ## Completion is an explicit commit point
 
-One Schedule invocation has a typed input and one output factory. The output factory runs only
-after all compiled nodes complete. A successful `CompletedRun<T>` is the commit point visible to
-the host. If execution faults, Flos returns the cached `RuntimeFault` and no completed output is
-created for that invocation.
+One Schedule invocation has a typed input and one `ScheduleOutput<TInput,TOutput>`. The output
+factory runs only after all compiled steps complete and receives the same input by read-only
+reference. A `RunResult<T>` with `Status == Completed` is the commit point visible to the host. If execution
+faults, Flos returns the cached `RuntimeFault` and no completed output is created for that
+invocation.
 
 Flos treats an output as an opaque project value. It does not copy, freeze, pool, or extend the
 value's lifetime. If an output references storage that a later invocation reuses, the host must

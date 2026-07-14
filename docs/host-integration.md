@@ -107,13 +107,13 @@ loop. A headless simulation can call one from a fixed-step loop. A web applicati
 after request decoding and authorization. The essential code is the same:
 
 ```csharp
-RunOutcome<FrameOutput> outcome = composition.Frame.Run(input);
+RunResult<FrameOutput> result = composition.Frame.Run(input);
 
-if (outcome.TryGetCompleted(out CompletedRun<FrameOutput> completed))
+if (result.TryGetOutput(out FrameOutput output))
 {
-    Consume(completed.ScheduleId, completed.Sequence, completed.Output);
+    Consume(result.ScheduleId, result.Sequence, output);
 }
-else if (outcome.TryGetFault(out RuntimeFault? fault))
+else if (result.TryGetFault(out RuntimeFault? fault))
 {
     CloseInput();
     PublishFault(fault);
@@ -149,7 +149,7 @@ platform owner. A platform object with a short lifetime should not be the sole o
 incomplete asynchronous teardown.
 
 For a `BoundedInbox<T>`, the usual order is to stop producers, call `Close`, perform the final
-`DetachAll`/batch disposal, and dispose the inbox. Every `TryWrite` result is handled even during
+`DetachAll`/batch disposal, and dispose the inbox. Every `Write` result is handled even during
 teardown, because late producers receive `Closed` as ordinary data.
 
 Calling dispose during startup requests internal startup cancellation and waits for rollback.

@@ -6,7 +6,7 @@ namespace Flos
 
 internal static class BuilderCompiler
 {
-    internal static RuntimeBuild Build(BuilderRoot root)
+    internal static GameRuntime Build(BuilderRoot root)
     {
         var errors = new BuildErrorCollector();
         ValidateRootIds(root, errors);
@@ -40,6 +40,7 @@ internal static class BuilderCompiler
         }
 
         var plan = new RuntimePlan(modulePlans, schedulePlans);
+        var buildToken = new BuildToken();
         var runtime = new GameRuntime(
             plan,
             new CompiledRuntime(
@@ -47,14 +48,23 @@ internal static class BuilderCompiler
                 compiledSchedules,
                 root.ExecutionThreadPolicy,
                 root.IsNodeTrackingEnabled,
-                root.NodeProbe));
-        var result = new RuntimeBuild(runtime, root);
+                root.NodeProbe,
+                buildToken));
 
         // Freeze before invoking borrowed probe code so a callback closed over this builder
         // cannot mutate the already compiled Plan. Callback failure is isolated by Runtime.
-        root.Freeze();
-        runtime.AttachNodeProbe();
-        return result;
+        root.Freeze(buildToken);
+        try
+        {
+            runtime.AttachNodeProbe();
+            return runtime;
+        }
+        finally
+        {
+            // Builders remain valid identity tokens but no longer retain compiled delegates,
+            // resources, probes, or the rest of the composition tree.
+            root.ReleaseBuildReferences();
+        }
     }
 
     private static void ValidateRootIds(BuilderRoot root, BuildErrorCollector errors)
@@ -254,7 +264,8 @@ internal static class BuilderCompiler
                 path);
         }
 
-        if (schedule.CompletionFactories.Count == 0)
+        if (schedule.CompletionFactories.Count == 0 &&
+            schedule.DefaultOutputFactory is null)
         {
             errors.Add(
                 BuildErrorCategory.MissingCompletion,
@@ -275,12 +286,11 @@ internal static class BuilderCompiler
     private static int ValidateNodeToken(
         BuilderRoot root,
         ScheduleDefinition target,
-        NodeRef token,
+        ScheduleNode token,
         BuildErrorCollector errors)
     {
-        ScheduleDefinition? referenced = token.Schedule;
-        if (referenced is null ||
-            token.NodeOrdinal < 0 ||
+        ScheduleDefinition referenced = token.Schedule;
+        if (token.NodeOrdinal < 0 ||
             token.NodeOrdinal >= referenced.Nodes.Count)
         {
             errors.Add(
@@ -334,8 +344,9 @@ internal static class BuilderCompiler
             }
 
             ScheduleDefinition schedule = declaration.Schedule!;
-            NodeRef nodeToken = declaration.Node;
-            if (!ReferenceEquals(nodeToken.Schedule, schedule) ||
+            ScheduleNode? nodeToken = declaration.Node;
+            if (nodeToken is null ||
+                !ReferenceEquals(nodeToken.Schedule, schedule) ||
                 nodeToken.NodeOrdinal < 0 ||
                 nodeToken.NodeOrdinal >= schedule.Nodes.Count)
             {
@@ -479,7 +490,7 @@ internal static class BuilderCompiler
         compiled = new CompiledSchedule(
             definition.RegistrationOrdinal,
             steps,
-            definition.CompletionFactories[0]);
+            definition.OutputFactory);
     }
 
     private static string[] MapModulePath(BuilderRoot root, int[] ordinalPath)

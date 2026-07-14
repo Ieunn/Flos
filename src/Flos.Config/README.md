@@ -26,6 +26,8 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 {
     Use(change.Current.Value, change.Current.Revision);
 }
+
+GameConfig current = slot.CurrentValue;
 ```
 
 `Stage` runs the application validator on its caller, freezes the issue report, and preallocates

@@ -77,7 +77,7 @@ switch (result.Status)
 ```
 
 每次调用都会在验证前取得单调递增的候选序号。较早且耗时更长的候选值不能覆盖已经先完成的
-较新有效候选值。验证失败也不会移除已经等待发布的有效值。
+较新有效候选值。验证失败也不会移除已经等待发布的有效值。null 候选值会在分配序号前被拒绝。
 
 ## 由单一权威写入方发布
 
@@ -95,6 +95,8 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 `TryApplyLatest` 取出一份等待中的候选值，并原子发布完整 `ConfigSnapshot<T>`。读取 `Current` 的
 线程只会观察到旧配置根对象或新配置根对象。API 支持多个并发暂存生产者，并要求由一个权威写入
 方执行发布。
+
+只需要根对象的读取方可以使用 `CurrentValue`；同时需要修订序号时使用 `Current`。
 
 可空注解与判别结果保持一致：返回 `true` 的分支中 `change` 一定非空，返回 `false` 时可以为空。
 `Stage` 完成验证，并预先创建等待发布的快照、变更对象和分离状态。`TryApplyLatest` 的发布路径与

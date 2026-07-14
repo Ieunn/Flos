@@ -27,13 +27,28 @@ boundary without exposing host objects unnecessarily.
 public sealed record TurnInput(int Movement, bool Interact);
 
 public sealed record TurnOutput(int Position, bool InteractionOccurred);
+
+public sealed class TurnState
+{
+    private int _position;
+    private bool _interactionOccurred;
+
+    public void ResetInput(in TurnInput input) => _interactionOccurred = false;
+
+    public void ApplyMovement(in TurnInput input) => _position += input.Movement;
+
+    public void ApplyInteraction(in TurnInput input) =>
+        _interactionOccurred = input.Interact;
+
+    public TurnOutput Capture(in TurnInput input) =>
+        new TurnOutput(_position, _interactionOccurred);
+}
 ```
 
 ## Compose a Schedule
 
-`RuntimeBuilder` is the composition root. A Schedule declares synchronous nodes and the ordering
-between them. `UseStandardLogicLayout` provides three ordered regions for input ingestion,
-simulation, and observation.
+`RuntimeBuilder` is the composition root. A Schedule declares synchronous steps and their local
+ordering. `Ingest`, `Simulate`, and `Observe` opt a step into the standard ordered pipeline.
 
 ```csharp
 using Flos;
@@ -42,21 +57,28 @@ var builder = new RuntimeBuilder();
 ScheduleBuilder<TurnInput, TurnOutput> turn =
     builder.Schedule<TurnInput, TurnOutput>("game.turn");
 
-int position = 0;
-bool interactionOccurred = false;
-
-StandardLogicLayout<TurnInput> layout = turn.UseStandardLogicLayout();
-layout.Ingest("input.reset", (in TurnInput _) => interactionOccurred = false);
-layout.Simulate("movement.apply", (in TurnInput input) => position += input.Movement);
-layout.Simulate("interaction.apply", (in TurnInput input) =>
-{
-    interactionOccurred = input.Interact;
-});
-turn.CompleteWith(() => new TurnOutput(position, interactionOccurred));
+var state = new TurnState();
+turn.Ingest("input.reset", state.ResetInput);
+turn.Simulate("movement.apply", state.ApplyMovement);
+turn.Simulate("interaction.apply", state.ApplyInteraction);
+turn.SetOutput(state.Capture);
 ```
 
-Applications may also use `Add`, `Anchor`, and `AddEdge` to declare a custom directed acyclic graph.
-Node registration order is not a substitute for an ordering edge.
+For a custom directed acyclic graph, use `Step` or `Anchor`, then compose constraints next to the
+node they describe:
+
+```csharp
+ScheduleNode read = turn.Step("world.read", ReadWorld);
+ScheduleNode solve = turn.Step("world.solve", SolveWorld).After(read);
+turn.Step("world.publish", PublishWorld).After(solve);
+```
+
+Node registration order is a deterministic tie-breaker, not an ordering edge. `node.In(module)`
+adds lifecycle Module metadata without returning to the Schedule builder.
+
+When no business output is needed, `builder.Schedule<TInput>(id)` supplies Unit output
+automatically. `builder.Schedule(id)` supplies both Unit input and output; its handle can be invoked
+as `handle.Run()`.
 
 `ScheduleStep<TInput>` passes the input through a read-only reference. Lambdas therefore declare
 the parameter type and `in` modifier, while method groups bind directly to methods with an `in`
@@ -65,14 +87,14 @@ one synchronous host boundary.
 
 ## Build and bind
 
-`Build` validates the complete composition and compiles every Schedule. A successful build freezes
-the builder tree. The exact Schedule builder token is then used to obtain its typed execution
-handle.
+`Build` validates the complete composition, compiles every Schedule, and returns the Runtime
+directly. A successful build freezes the builder tokens and releases their delegate, resource, and
+probe references; the compiled Runtime owns the live copies. The exact Schedule token obtains its
+typed execution handle.
 
 ```csharp
-RuntimeBuild build = builder.Build();
-GameRuntime runtime = build.Runtime;
-ScheduleHandle<TurnInput, TurnOutput> handle = build.Bind(turn);
+GameRuntime runtime = builder.Build();
+ScheduleHandle<TurnInput, TurnOutput> handle = runtime.GetHandle(turn);
 ```
 
 Null and empty identifiers fail at the declaration call with `ArgumentNullException` or
@@ -88,14 +110,14 @@ try
 {
     await runtime.StartAsync();
 
-    RunOutcome<TurnOutput> outcome =
+    RunResult<TurnOutput> result =
         handle.Run(new TurnInput(Movement: 1, Interact: false));
 
-    if (outcome.TryGetCompleted(out CompletedRun<TurnOutput> completed))
+    if (result.TryGetOutput(out TurnOutput output))
     {
-        Present(completed.Output);
+        Present(output);
     }
-    else if (outcome.TryGetFault(out RuntimeFault? fault))
+    else if (result.TryGetFault(out RuntimeFault? fault))
     {
         ReportRuntimeFault(fault);
     }
@@ -106,14 +128,18 @@ finally
 }
 ```
 
-`Run` executes on the caller's thread and returns only after all nodes and the output factory
-finish. The host must inspect the outcome before using the output. A node exception commits the
+`Run` executes on the caller's thread and returns only after all steps and the output factory
+finish. The host must inspect the result before using the output. `ScheduleOutput` receives the
+same read-only input as the steps. A step exception commits the
 Runtime's first execution fault and prevents a partial result from being presented as completed.
 The completion boundary governs Core's output publication and sequence; changes already made to
 project state, configuration, or native systems remain in place when a later node faults.
 
 `GameRuntime` has a one-use lifecycle. To change the static composition, dispose the current
 Runtime and build a new one.
+
+The Runtime retains registered delegate targets until terminal cleanup. The explicit `TurnState`
+above makes that lifetime visible; a capturing lambda follows the same rule.
 
 ## Continue reading
 

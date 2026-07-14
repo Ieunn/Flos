@@ -13,78 +13,65 @@ public enum ExecutionThreadPolicy : byte
     BindOnFirstRun = 0,
 
     /// <summary>Sequential Invocations may run on different managed threads.</summary>
-    SerializedAnyThread = 1
+    AnyThread = 1
 }
 
-/// <summary>Identifies which value, if any, is carried by a Schedule run outcome.</summary>
+/// <summary>Identifies which value, if any, is carried by a Schedule run result.</summary>
 public enum RunStatus : byte
 {
-    /// <summary>The default, non-Core-produced outcome.</summary>
+    /// <summary>The default, non-Core-produced result.</summary>
     Invalid = 0,
 
     /// <summary>All nodes and the output factory completed and committed.</summary>
     Completed = 1,
 
-    /// <summary>The outcome carries the Runtime's first cached fault.</summary>
+    /// <summary>The result carries the Runtime's first cached fault.</summary>
     Faulted = 2
-}
-
-/// <summary>Carries one successfully committed opaque Schedule output.</summary>
-/// <typeparam name="TOutput">The project-defined opaque output type.</typeparam>
-public readonly struct CompletedRun<TOutput>
-{
-    internal CompletedRun(ScheduleId scheduleId, long sequence, TOutput output)
-    {
-        ScheduleId = scheduleId;
-        Sequence = sequence;
-        Output = output;
-    }
-
-    /// <summary>Gets the stable Schedule ID that committed this output.</summary>
-    public ScheduleId ScheduleId { get; }
-
-    /// <summary>Gets this Schedule's committed zero-based sequence.</summary>
-    public long Sequence { get; }
-
-    /// <summary>
-    /// Gets the exact opaque project value returned by the output factory.
-    /// </summary>
-    /// <remarks>Core does not copy, freeze, pool, own, or extend this value's lifetime.</remarks>
-    public TOutput Output { get; }
 }
 
 /// <summary>Discriminates a completed Schedule output from the Runtime's cached fault.</summary>
 /// <typeparam name="TOutput">The project-defined opaque output type.</typeparam>
-public readonly struct RunOutcome<TOutput>
+public readonly struct RunResult<TOutput>
 {
-    private readonly CompletedRun<TOutput> _completed;
+    private readonly long _sequence;
+    private readonly TOutput _output;
     private readonly RuntimeFault? _fault;
 
-    private RunOutcome(
+    private RunResult(
         RunStatus status,
-        CompletedRun<TOutput> completed,
+        ScheduleId scheduleId,
+        long sequence,
+        TOutput output,
         RuntimeFault? fault)
     {
         Status = status;
-        _completed = completed;
+        ScheduleId = scheduleId;
+        _sequence = sequence;
+        _output = output;
         _fault = fault;
     }
 
-    /// <summary>Gets the active outcome arm; default is <see cref="RunStatus.Invalid"/>.</summary>
+    /// <summary>Gets the active result arm; default is <see cref="RunStatus.Invalid"/>.</summary>
     public RunStatus Status { get; }
 
-    /// <summary>Attempts to read the completed-output arm.</summary>
-    /// <param name="completed">The committed value, or default when false.</param>
+    /// <summary>Gets the completed Schedule ID, or default for another status.</summary>
+    public ScheduleId ScheduleId { get; }
+
+    /// <summary>Gets the completed zero-based sequence, or -1 for another status.</summary>
+    public long Sequence => Status == RunStatus.Completed ? _sequence : -1;
+
+    /// <summary>Attempts to read the completed output arm.</summary>
+    /// <param name="output">The committed value, or default when false.</param>
     /// <returns>True only when <see cref="Status"/> is <see cref="RunStatus.Completed"/>.</returns>
-    public bool TryGetCompleted(out CompletedRun<TOutput> completed)
+    public bool TryGetOutput([MaybeNullWhen(false)] out TOutput output)
     {
         if (Status == RunStatus.Completed)
         {
-            completed = _completed;
+            output = _output;
             return true;
         }
 
-        completed = default;
+        output = default!;
         return false;
     }
 
@@ -103,17 +90,24 @@ public readonly struct RunOutcome<TOutput>
         return false;
     }
 
-    internal static RunOutcome<TOutput> FromCompleted(
+    internal static RunResult<TOutput> FromCompleted(
         ScheduleId scheduleId,
         long sequence,
         TOutput output) =>
-        new RunOutcome<TOutput>(
+        new RunResult<TOutput>(
             RunStatus.Completed,
-            new CompletedRun<TOutput>(scheduleId, sequence, output),
+            scheduleId,
+            sequence,
+            output,
             fault: null);
 
-    internal static RunOutcome<TOutput> FromFault(RuntimeFault fault) =>
-        new RunOutcome<TOutput>(RunStatus.Faulted, default, fault);
+    internal static RunResult<TOutput> FromFault(RuntimeFault fault) =>
+        new RunResult<TOutput>(
+            RunStatus.Faulted,
+            scheduleId: default,
+            sequence: -1,
+            output: default!,
+            fault);
 }
 
 /// <summary>Executes one frozen typed Schedule synchronously when called by its Host.</summary>
@@ -133,20 +127,37 @@ public sealed class ScheduleHandle<TInput, TOutput>
         Plan = plan;
     }
 
-    /// <summary>Executes the precompiled node array once and returns its committed outcome.</summary>
+    /// <summary>Executes the precompiled node array once and returns its committed result.</summary>
     /// <param name="input">The opaque project input passed unchanged to every node.</param>
-    /// <returns>A Core-produced Completed or Faulted outcome; never Invalid.</returns>
+    /// <returns>A Core-produced Completed or Faulted result; never Invalid.</returns>
     /// <exception cref="ObjectDisposedException">The Runtime is Disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The Runtime is not executable, another Invocation is active, the bound thread is
     /// violated, the sequence is exhausted, or the call is reentrant.
     /// </exception>
-    public RunOutcome<TOutput> Run(TInput input) =>
-        _runtime.RunSchedule(this, input);
+    public RunResult<TOutput> Run(in TInput input) =>
+        _runtime.RunSchedule(this, in input);
 
     internal CompiledSchedule Compiled { get; }
 
     internal SchedulePlan Plan { get; }
+}
+
+/// <summary>Provides the no-argument invocation form for Unit-input Schedules.</summary>
+public static class ScheduleHandleExtensions
+{
+    /// <summary>Executes one Unit-input Schedule without spelling the Unit value.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="handle"/> is null.</exception>
+    public static RunResult<TOutput> Run<TOutput>(
+        this ScheduleHandle<Unit, TOutput> handle)
+    {
+        if (handle is null)
+        {
+            throw new ArgumentNullException(nameof(handle));
+        }
+
+        return handle.Run(Unit.Value);
+    }
 }
 
 public sealed partial class GameRuntime
@@ -160,9 +171,9 @@ public sealed partial class GameRuntime
     private TaskCompletionSource<object?>? _activeInvocationCompletion;
     private RuntimeFault? _pendingRuntimeFault;
 
-    internal RunOutcome<TOutput> RunSchedule<TInput, TOutput>(
+    internal RunResult<TOutput> RunSchedule<TInput, TOutput>(
         ScheduleHandle<TInput, TOutput> handle,
-        TInput input)
+        in TInput input)
     {
         CompiledSchedule compiled = handle.Compiled;
         long candidateSequence;
@@ -174,7 +185,7 @@ public sealed partial class GameRuntime
         {
             if (_lifecycleState == RuntimeState.Faulted)
             {
-                return RunOutcome<TOutput>.FromFault(_runtimeFault!);
+                return RunResult<TOutput>.FromFault(_runtimeFault!);
             }
 
             if (_lifecycleState == RuntimeState.Disposed)
@@ -229,44 +240,27 @@ public sealed partial class GameRuntime
             _activeInvocationThreadId = callerThreadId;
         }
 
-        // This deliberately reacquires the control lock after admission/thread validation.
-        // A background fault that wins between the two acquisitions aborts before any node.
-        RuntimeFault? preExecutionFault = null;
-        lock (_lifecycleGate)
-        {
-            if (_pendingRuntimeFault is not null)
-            {
-                preExecutionFault = CommitPendingRuntimeFaultUnderLock();
-            }
-        }
-
-        if (preExecutionFault is not null)
-        {
-            PublishInvocationBoundary(preExecutionFault);
-            return RunOutcome<TOutput>.FromFault(preExecutionFault);
-        }
-
         bool trackNodes = _isNodeTrackingEnabled;
         bool probeNodes = Volatile.Read(ref _nodeProbe) is not null;
         if (!trackNodes && !probeNodes)
         {
-            return ExecuteUnobservedSchedule(handle, compiled, candidateSequence, input);
+            return ExecuteUnobservedSchedule(handle, compiled, candidateSequence, in input);
         }
 
         return ExecuteObservedSchedule(
             handle,
             compiled,
             candidateSequence,
-            input,
+            in input,
             trackNodes,
             probeNodes);
     }
 
-    private RunOutcome<TOutput> ExecuteUnobservedSchedule<TInput, TOutput>(
+    private RunResult<TOutput> ExecuteUnobservedSchedule<TInput, TOutput>(
         ScheduleHandle<TInput, TOutput> handle,
         CompiledSchedule compiled,
         long candidateSequence,
-        TInput input)
+        in TInput input)
     {
         // Tracking-off/probe-free execution retains the direct compiled-array loop. It performs
         // no per-node diagnostic read or write and invokes no diagnostic helper.
@@ -298,7 +292,7 @@ public sealed partial class GameRuntime
         TOutput output;
         try
         {
-            output = ((Func<TOutput>)compiled.OutputFactory!)();
+            output = ((ScheduleOutput<TInput, TOutput>)compiled.OutputFactory!)(in input);
         }
         catch (Exception error)
         {
@@ -319,11 +313,11 @@ public sealed partial class GameRuntime
             completeTrackedOutput: false);
     }
 
-    private RunOutcome<TOutput> ExecuteObservedSchedule<TInput, TOutput>(
+    private RunResult<TOutput> ExecuteObservedSchedule<TInput, TOutput>(
         ScheduleHandle<TInput, TOutput> handle,
         CompiledSchedule compiled,
         long candidateSequence,
-        TInput input,
+        in TInput input,
         bool trackNodes,
         bool probeNodes)
     {
@@ -417,7 +411,7 @@ public sealed partial class GameRuntime
         {
             // Output factories participate in Core tracking but deliberately have no probe
             // boundary, because INodeProbe observes only the compiled node array.
-            output = ((Func<TOutput>)compiled.OutputFactory!)();
+            output = ((ScheduleOutput<TInput, TOutput>)compiled.OutputFactory!)(in input);
         }
         catch (Exception error)
         {
@@ -443,26 +437,13 @@ public sealed partial class GameRuntime
             completeTrackedOutput: trackNodes);
     }
 
-    private RunOutcome<TOutput> CompleteSuccessfulInvocation<TOutput>(
+    private RunResult<TOutput> CompleteSuccessfulInvocation<TOutput>(
         CompiledSchedule compiled,
         ScheduleId scheduleId,
         long candidateSequence,
         TOutput output,
         bool completeTrackedOutput)
     {
-        RuntimeFault? publishFault = null;
-        lock (_lifecycleGate)
-        {
-            // An admitted Invocation is allowed to finish after Stop or a during-execution
-            // background fault. The completed output commits before that pending fault does.
-            compiled.LastCompletedSequence = candidateSequence;
-            PublishDiagnosticsChangeUnderLock();
-            if (_pendingRuntimeFault is not null)
-            {
-                publishFault = CommitPendingRuntimeFaultUnderLock();
-            }
-        }
-
         if (completeTrackedOutput)
         {
             TrackStepCompleted(
@@ -472,11 +453,34 @@ public sealed partial class GameRuntime
                 nodeIndex: -1);
         }
 
-        PublishInvocationBoundary(publishFault);
-        return RunOutcome<TOutput>.FromCompleted(scheduleId, candidateSequence, output);
+        RuntimeFault? publishFault = null;
+        TaskCompletionSource<object?>? waiter = null;
+        lock (_lifecycleGate)
+        {
+            // Once admitted, an Invocation finishes even if Stop or a background fault wins
+            // during project execution. Its successful output commits first.
+            compiled.LastCompletedSequence = candidateSequence;
+            PublishDiagnosticsChangeUnderLock();
+            if (_pendingRuntimeFault is not null)
+            {
+                publishFault = CommitPendingRuntimeFaultUnderLock();
+            }
+            else
+            {
+                waiter = ReleaseActiveInvocationUnderLock();
+            }
+        }
+
+        if (publishFault is not null)
+        {
+            waiter = PublishFaultAndReleaseInvocation(publishFault);
+        }
+
+        waiter?.TrySetResult(null);
+        return RunResult<TOutput>.FromCompleted(scheduleId, candidateSequence, output);
     }
 
-    private RunOutcome<TOutput> CompleteFaultedInvocation<TOutput>(
+    private RunResult<TOutput> CompleteFaultedInvocation<TOutput>(
         CompiledSchedule compiled,
         SchedulePlan plan,
         long candidateSequence,
@@ -485,13 +489,11 @@ public sealed partial class GameRuntime
         Exception error)
     {
         RuntimeFault fault;
-        RuntimeFault? publishFault = null;
         lock (_lifecycleGate)
         {
             if (_pendingRuntimeFault is not null)
             {
                 fault = CommitPendingRuntimeFaultUnderLock();
-                publishFault = fault;
             }
             else
             {
@@ -515,13 +517,13 @@ public sealed partial class GameRuntime
                     _lifecycleState = RuntimeState.Faulted;
                 }
 
-                publishFault = fault;
                 PublishDiagnosticsChangeUnderLock();
             }
         }
 
-        PublishInvocationBoundary(publishFault);
-        return RunOutcome<TOutput>.FromFault(fault);
+        TaskCompletionSource<object?>? waiter = PublishFaultAndReleaseInvocation(fault);
+        waiter?.TrySetResult(null);
+        return RunResult<TOutput>.FromFault(fault);
     }
 
     private RuntimeFault CommitPendingRuntimeFaultUnderLock()
@@ -548,42 +550,16 @@ public sealed partial class GameRuntime
         return waiter;
     }
 
-    private void PublishInvocationBoundary(RuntimeFault? fault)
+    private TaskCompletionSource<object?>? PublishFaultAndReleaseInvocation(
+        RuntimeFault fault)
     {
-        TaskCompletionSource<object?>? waiter = null;
-        RuntimeFault? boundaryFault = fault;
-        if (boundaryFault is null)
+        // Keep the Invocation active until the committed fault is externally visible. A Stop
+        // entering in this window therefore joins the same active drain.
+        _faultCompletion.TrySetResult(fault);
+        lock (_lifecycleGate)
         {
-            lock (_lifecycleGate)
-            {
-                // This is the final control-lock recheck before releasing admission. It
-                // catches a background fault that arrived after output/sequence commit.
-                if (_pendingRuntimeFault is not null)
-                {
-                    boundaryFault = CommitPendingRuntimeFaultUnderLock();
-                }
-                else
-                {
-                    waiter = ReleaseActiveInvocationUnderLock();
-                }
-            }
+            return ReleaseActiveInvocationUnderLock();
         }
-
-        // Keep the Invocation active until a newly committed fault is visible. A Stop that
-        // enters during lock-external publication therefore joins the same active drain.
-        if (boundaryFault is not null)
-        {
-            _faultCompletion.TrySetResult(boundaryFault);
-
-            lock (_lifecycleGate)
-            {
-                waiter = ReleaseActiveInvocationUnderLock();
-            }
-        }
-
-        // The waiter that can resume terminal cleanup is always published second. Both
-        // signals use asynchronous continuations and neither is completed under the gate.
-        waiter?.TrySetResult(null);
     }
 }
 

@@ -10,6 +10,7 @@ property Flos.Config.ConfigChange`1<T>.Current : Flos.Config.ConfigSnapshot`1<T>
 property Flos.Config.ConfigChange`1<T>.Previous : Flos.Config.ConfigSnapshot`1<T> { get; }
 property Flos.Config.ConfigChange`1<T>.ProposalSequence : System.Int64 { get; }
 property Flos.Config.ConfigSlot`1<T>.Current : Flos.Config.ConfigSnapshot`1<T> { get; }
+property Flos.Config.ConfigSlot`1<T>.CurrentValue : T { get; }
 property Flos.Config.ConfigSnapshot`1<T>.Revision : System.Int64 { get; }
 property Flos.Config.ConfigSnapshot`1<T>.Value : T { get; }
 property Flos.Config.ConfigStageResult.Issues : System.Collections.Generic.IReadOnlyList`1<Flos.Config.ConfigValidationIssue> { get; }

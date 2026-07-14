@@ -10,12 +10,12 @@ namespace Flos
 /// <summary>Starts one Module with its bounded ownership context and linked startup token.</summary>
 /// <param name="context">The context that transfers start-created resource ownership.</param>
 /// <param name="startupCancellation">The caller/internal-stop linked startup token.</param>
-public delegate ValueTask ModuleStartHook(
+public delegate Task ModuleStartHook(
     ModuleStartContext context,
     CancellationToken startupCancellation);
 
 /// <summary>Stops one successfully started Module before its resources are released.</summary>
-public delegate ValueTask ModuleStopHook();
+public delegate Task ModuleStopHook();
 
 /// <summary>Names the lifecycle states observed by Runtime diagnostics.</summary>
 public enum RuntimeState : byte

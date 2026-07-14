@@ -11,16 +11,18 @@ Flos 0.1 对外提供两个库。本页按职责整理公共类型。生成的 X
 | `RuntimeBuilder` | 声明模块、调度、执行策略和可选的 Core 观察功能 |
 | `ModuleBuilder` | 声明生命周期依赖、钩子和由运行时持有的资源 |
 | `ScheduleBuilder<TInput,TOutput>` | 声明强类型节点图及其输出工厂 |
-| `StandardLogicLayout<TInput>` | 建立有序的输入处理、模拟和结果观察区域 |
-| `NodeRef` | 在声明边与关联关系时标识一个构建期节点 |
-| `RuntimeBuild` | 保存成功构建的运行时，并绑定原有调度构建器对象 |
-| `RuntimePlan`、`ModulePlan`、`SchedulePlan`、`NodePlan` | 检查不可变的已编译结构 |
+| `ScheduleNode` | 就地组合 `Before`、`After` 与模块关联元数据 |
+| `RuntimePlan`、`ModulePlan`、`SchedulePlan`、`NodePlan`、`ScheduleEdge` | 检查不可变的已编译结构 |
+| `ScheduleId` | 保存采用顺序比较的稳定调度标识符 |
 | `BuildException`、`BuildError`、`BuildErrorCodes` | 通过稳定代码与 ID 结构报告汇总后的静态组合错误 |
 
-`Build()` 是验证与编译边界。`RuntimeBuild.Bind` 使用原有构建器对象，不按字符串或类型执行查找。
+`Build()` 是验证与编译边界，并直接返回 `GameRuntime`。`GameRuntime.GetHandle` 使用原有调度令牌，
+不按字符串或类型执行查找。构建成功后令牌被冻结并释放其中的载荷引用；已编译委托与资源归运行时
+所有。
 
 `BuildError.RelatedIds` 使用下表中的位置结构。除成环错误外，`CyclePath` 为空；成环路径会在末尾
-再次写入首个 ID，形成闭合路径。
+再次写入首个 ID，形成闭合路径。`Message` 与 `ToString()` 面向开发者；只有 `Code` 和已记录的
+ID 结构属于机器契约。
 
 | `BuildErrorCodes` 常量 | `RelatedIds` 位置 |
 |---|---|
@@ -42,6 +44,7 @@ Flos 0.1 对外提供两个库。本页按职责整理公共类型。生成的 X
 | 类型 | 职责 |
 |---|---|
 | `GameRuntime` | 启动、请求或等待停止、释放、公开编译计划并发布首个运行时故障 |
+| `ModuleStartHook`、`ModuleStopHook` | 定义返回 Task 的异步生命周期钩子 |
 | `ModuleStartContext` | 转移模块启动期间创建的资源所有权 |
 | `ModuleOperations` | 接收并观察由运行时管理的异步操作 |
 | `LifecycleStartException` | 保留启动失败及按顺序记录的回滚失败 |
@@ -55,14 +58,16 @@ Flos 0.1 对外提供两个库。本页按职责整理公共类型。生成的 X
 | 类型 | 职责 |
 |---|---|
 | `ScheduleHandle<TInput,TOutput>` | 同步执行一个已编译调度 |
-| `ScheduleStep<TInput>` | 通过只读 `in` 输入参数定义同步节点 |
-| `RunOutcome<TOutput>` | 区分已完成输出与运行时故障 |
-| `CompletedRun<TOutput>` | 携带调度标识符、已提交序号和项目输出 |
+| `ScheduleHandleExtensions` | 调用 Unit 输入调度时省略显式 Unit 实参 |
+| `ScheduleStep<TInput>`、`ScheduleOutput<TInput,TOutput>` | 通过只读 `in` 输入定义同步步骤和输出 |
+| `RunResult<TOutput>`、`RunStatus` | 携带已完成输出元数据或缓存的运行时故障 |
+| `Unit` | 表示调度没有输入或业务输出 |
 | `RuntimeFault` | 保留首个执行故障或由运行时管理的异步操作故障 |
+| `RuntimeFaultKind` | 标识运行时故障的来源类别 |
 | `ExecutionThreadPolicy` | 选择绑定线程或可跨线程顺序执行策略 |
 
-Core 只返回 `Completed` 与 `Faulted` 两种结果分支。结果结构的默认值为 `RunStatus.Invalid`，不能
-作为成功结果使用。
+Core 只返回 `Completed` 与 `Faulted`。`TryGetOutput` 是成功常用路径，`ScheduleId` 与 `Sequence`
+描述这次提交。结果结构的默认值为 `RunStatus.Invalid`。
 
 ## 跨线程交接与时间
 
@@ -79,8 +84,9 @@ Core 只返回 `Completed` 与 `Faulted` 两种结果分支。结果结构的默
 |---|---|
 | `RuntimeDiagnostics` | 保存一份无需等待当前执行结束的不可变动态状态快照 |
 | `INodeProbe` | 同步观察实际编译节点边界 |
+| `NodeBoundary`、`NodeBoundaryKind` | 描述一次同步探针回调边界 |
 | `ExecutionLocation`、`ExecutionStepKind` | 标识正在跟踪的执行位置 |
-| `OutstandingOperation` | 在诊断信息中描述一项已接收异步操作 |
+| `ScheduleStatus`、`OutstandingOperation` | 在诊断信息中描述调度进度与已接收异步操作 |
 
 观察功能属于 Core 的通用契约。Core 不读取时钟，也不依赖独立诊断软件包。
 
@@ -92,6 +98,7 @@ Core 只返回 `Completed` 与 `Faulted` 两种结果分支。结果结构的默
 | `ConfigSnapshot<T>` | 携带不可变的已发布修订版本与根对象引用 |
 | `ConfigChange<T>` | 携带前后快照与胜出候选序号 |
 | `ConfigStageResult` | 报告候选值已接收、已被取代或验证失败 |
+| `ConfigStageStatus` | 标识暂存结果分支 |
 | `ConfigValidationIssue` | 使用路径、代码和消息描述一项验证问题 |
 | `ConfigValidationException` | 报告无效的初始配置根对象 |
 

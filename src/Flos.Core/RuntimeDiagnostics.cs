@@ -62,17 +62,20 @@ public readonly struct ScheduleStatus
 /// <summary>Identifies one accepted operation present during a competitive capture.</summary>
 public readonly struct OutstandingOperation
 {
+    private readonly string? _moduleId;
+    private readonly string? _operationId;
+
     internal OutstandingOperation(string moduleId, string operationId)
     {
-        ModuleId = moduleId;
-        OperationId = operationId;
+        _moduleId = moduleId;
+        _operationId = operationId;
     }
 
     /// <summary>Gets the owning Module's stable ID.</summary>
-    public string ModuleId { get; }
+    public string ModuleId => _moduleId ?? string.Empty;
 
     /// <summary>Gets the Module-local outstanding operation ID.</summary>
-    public string OperationId { get; }
+    public string OperationId => _operationId ?? string.Empty;
 }
 
 /// <summary>Contains one allocated, competitive observation of dynamic Runtime state.</summary>

@@ -79,7 +79,7 @@ switch (result.Status)
 
 Each call receives a monotonically increasing proposal sequence before validation. A slower old
 proposal cannot replace a newer valid proposal that finishes first. A rejected proposal does not
-remove an already pending valid value.
+remove an already pending valid value. A null candidate is rejected before sequence allocation.
 
 ## Apply from one authoritative writer
 
@@ -97,6 +97,9 @@ if (slot.TryApplyLatest(out ConfigChange<GameConfig>? change))
 `TryApplyLatest` detaches one pending proposal and atomically publishes a complete
 `ConfigSnapshot<T>`. Readers of `Current` observe either the previous root or the new root. The API
 supports concurrent staging producers and requires one authoritative applying writer.
+
+Readers that need only the root can use `CurrentValue`; use `Current` when the revision is also
+part of the read.
 
 The nullable annotation reflects the discriminated result: `change` is non-null on the `true`
 branch and may be null on `false`. `Stage` performs validation and preallocates the pending snapshot,
