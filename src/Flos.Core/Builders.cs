@@ -178,7 +178,8 @@ public sealed class RuntimeBuilder
     /// <returns>A Runtime backed by the immutable Plan and compiled static state.</returns>
     /// <remarks>
     /// A successful Build freezes its declaration tokens and releases their payload references;
-    /// the returned Runtime owns the compiled delegates, resources, and probe.
+    /// the returned Runtime owns the compiled delegates and resources, and retains the borrowed
+    /// probe reference until shutdown without disposing it.
     /// </remarks>
     /// <exception cref="BuildException">One or more static declarations are invalid.</exception>
     /// <exception cref="InvalidOperationException">This builder has already built successfully.</exception>

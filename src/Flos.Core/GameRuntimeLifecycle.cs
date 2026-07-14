@@ -86,7 +86,12 @@ public sealed partial class GameRuntime : IAsyncDisposable
     /// Non-cancellation failure, or cancellation with rollback errors, produces a faulted
     /// Task with <see cref="LifecycleStartException"/>. The node probe attaches before any
     /// Module starts; attach failures are isolated and recorded in diagnostics. Project
-    /// callback exceptions never escape this method entry synchronously.
+    /// callback exceptions never escape this method entry synchronously. Start begins on the
+    /// caller's current thread; Core captures no synchronization context, so after an incomplete
+    /// await the continuation and later Module hooks may run on another thread. The first
+    /// background-operation fault that commits the Runtime fault during startup is also
+    /// published through <see cref="WhenFaulted"/>; startup operation faults are projected by
+    /// this Task as either the primary startup error or a rollback error.
     /// </remarks>
     /// <exception cref="ObjectDisposedException">The Runtime is disposed.</exception>
     /// <exception cref="InvalidOperationException">The one-shot Runtime is not Ready.</exception>
@@ -323,7 +328,13 @@ public sealed partial class GameRuntime : IAsyncDisposable
             switch (_lifecycleState)
             {
                 case RuntimeState.Disposed:
-                    return Task.CompletedTask;
+                    // Terminal state commits before the shared completion is published
+                    // outside this gate. A caller in that window must still join cleanup
+                    // (and observe its error); only a fully published terminal Runtime is
+                    // the documented no-op.
+                    return _shutdownCompletion.Task.IsCompleted
+                        ? Task.CompletedTask
+                        : _shutdownCompletion.Task;
 
                 case RuntimeState.Stopped:
                     if (dispose)
