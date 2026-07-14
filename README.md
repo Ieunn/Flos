@@ -57,7 +57,7 @@ try
 {
     await build.Runtime.StartAsync();
 
-    RunOutcome<int> outcome = handle.TryRun(3);
+    RunOutcome<int> outcome = handle.Run(3);
     if (outcome.TryGetCompleted(out CompletedRun<int> completed))
     {
         Console.WriteLine(completed.Output);
@@ -73,7 +73,7 @@ finally
 }
 ```
 
-The host calls `TryRun`; Flos never installs or drives a loop. Schedule nodes use
+The host calls `Run`; Flos never installs or drives a loop. Schedule nodes use
 `ScheduleStep<TInput>`, whose read-only `in` parameter makes an `async` implementation invalid C#.
 Long-running work belongs to `ModuleOperations` or a host facility, and its immutable results can
 enter a later invocation through `BoundedInbox<T>`.

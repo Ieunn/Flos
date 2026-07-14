@@ -209,16 +209,9 @@ public sealed partial class GameRuntime : IAsyncDisposable
                 "An accepted operation delegate must return a non-null Task.");
         }
 
-        Task observation = ObserveOperationAsync(reservation!, task);
-        lock (_lifecycleGate)
-        {
-            // A synchronously terminal Task may already have released the reservation.
-            // Retaining only live observers avoids a second untracked async-work registry.
-            if (!reservation!.IsReleased)
-            {
-                reservation.Observation = observation;
-            }
-        }
+        // An incomplete async method is retained by the awaited Task's continuation. The
+        // reservation count remains the single source of truth for shutdown draining.
+        _ = ObserveOperationAsync(reservation!, task);
 
         return true;
     }
@@ -246,7 +239,7 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
             // Adding the entry is the ownership-transfer linearization point. No user
             // disposal code runs while the control-state lock is held.
-            module.Resources.Add(new OwnedResource(resource, isAsync, isPrebuilt: false));
+            module.Resources.Add(new OwnedResource(resource, isAsync));
         }
     }
 
@@ -265,6 +258,8 @@ public sealed partial class GameRuntime : IAsyncDisposable
             List<OwnedResource> resources = module.Resources;
             for (int resourceIndex = 0; resourceIndex < resources.Count; resourceIndex++)
             {
+                // Build validation establishes uniqueness. Recheck at the ownership boundary
+                // because violating it would otherwise permit two releases of one reference.
                 if (!_ownedReferences.Add(resources[resourceIndex].Value!))
                 {
                     throw new InvalidOperationException(
@@ -703,8 +698,6 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
         await ReleaseResourcesAsync(
                 module,
-                releasePrebuilt: true,
-                releaseCreated: true,
                 errors)
             .ConfigureAwait(false);
         operations.DisposeStoppingSource();
@@ -738,17 +731,13 @@ public sealed partial class GameRuntime : IAsyncDisposable
 
     private async Task ReleaseResourcesAsync(
         CompiledModule module,
-        bool releasePrebuilt,
-        bool releaseCreated,
         List<Exception> errors)
     {
         List<OwnedResource> resources = module.Resources;
         for (int resourceIndex = resources.Count - 1; resourceIndex >= 0; resourceIndex--)
         {
             OwnedResource resource = resources[resourceIndex];
-            if (resource.IsReleased ||
-                (resource.IsPrebuilt && !releasePrebuilt) ||
-                (!resource.IsPrebuilt && !releaseCreated))
+            if (resource.IsReleased)
             {
                 continue;
             }

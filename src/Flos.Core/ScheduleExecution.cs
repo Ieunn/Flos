@@ -141,8 +141,8 @@ public sealed class ScheduleHandle<TInput, TOutput>
     /// The Runtime is not executable, another Invocation is active, the bound thread is
     /// violated, the sequence is exhausted, or the call is reentrant.
     /// </exception>
-    public RunOutcome<TOutput> TryRun(TInput input) =>
-        _runtime.TryRunSchedule(this, input);
+    public RunOutcome<TOutput> Run(TInput input) =>
+        _runtime.RunSchedule(this, input);
 
     internal CompiledSchedule Compiled { get; }
 
@@ -160,7 +160,7 @@ public sealed partial class GameRuntime
     private TaskCompletionSource<object?>? _activeInvocationCompletion;
     private RuntimeFault? _pendingRuntimeFault;
 
-    internal RunOutcome<TOutput> TryRunSchedule<TInput, TOutput>(
+    internal RunOutcome<TOutput> RunSchedule<TInput, TOutput>(
         ScheduleHandle<TInput, TOutput> handle,
         TInput input)
     {
@@ -172,12 +172,6 @@ public sealed partial class GameRuntime
         // never runs under this lock, and all Handles share these same active fields.
         lock (_lifecycleGate)
         {
-            if (!ReferenceEquals(compiled.Handle, handle))
-            {
-                throw new InvalidOperationException(
-                    "The Schedule Handle does not belong to this Runtime.");
-            }
-
             if (_lifecycleState == RuntimeState.Faulted)
             {
                 return RunOutcome<TOutput>.FromFault(_runtimeFault!);
@@ -207,6 +201,8 @@ public sealed partial class GameRuntime
 
             if (compiled.LastCompletedSequence == long.MaxValue)
             {
+                // Preserve the public monotonic-sequence invariant instead of wrapping signed
+                // sequence values after the final representable completed invocation.
                 throw new InvalidOperationException(
                     "The Schedule has no representable next sequence.");
             }
@@ -251,10 +247,7 @@ public sealed partial class GameRuntime
         }
 
         bool trackNodes = _isNodeTrackingEnabled;
-        bool probeNodes =
-            (_executionObservationMode == ExecutionObservationMode.Probe ||
-             _executionObservationMode == ExecutionObservationMode.TrackingAndProbe) &&
-            Volatile.Read(ref _nodeProbe) is not null;
+        bool probeNodes = Volatile.Read(ref _nodeProbe) is not null;
         if (!trackNodes && !probeNodes)
         {
             return ExecuteUnobservedSchedule(handle, compiled, candidateSequence, input);
@@ -499,10 +492,6 @@ public sealed partial class GameRuntime
             {
                 fault = CommitPendingRuntimeFaultUnderLock();
                 publishFault = fault;
-            }
-            else if (_runtimeFault is not null)
-            {
-                fault = _runtimeFault;
             }
             else
             {

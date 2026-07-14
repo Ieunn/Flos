@@ -98,7 +98,7 @@ async Task StopCompositionAsync(GameComposition composition)
 从固定步长循环调用，Web 应用可以在完成请求解析与鉴权后调用。核心处理方式保持一致：
 
 ```csharp
-RunOutcome<FrameOutput> outcome = composition.Frame.TryRun(input);
+RunOutcome<FrameOutput> outcome = composition.Frame.Run(input);
 
 if (outcome.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 {

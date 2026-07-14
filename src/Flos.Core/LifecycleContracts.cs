@@ -196,18 +196,15 @@ internal sealed class CompiledModule
 
 internal sealed class OwnedResource
 {
-    internal OwnedResource(object value, bool isAsync, bool isPrebuilt)
+    internal OwnedResource(object value, bool isAsync)
     {
         Value = value;
         IsAsync = isAsync;
-        IsPrebuilt = isPrebuilt;
     }
 
     internal object? Value { get; set; }
 
     internal bool IsAsync { get; }
-
-    internal bool IsPrebuilt { get; }
 
     internal bool IsReleased { get; set; }
 }

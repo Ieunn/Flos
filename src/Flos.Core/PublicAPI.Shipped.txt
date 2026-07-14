@@ -65,13 +65,8 @@ type Flos.INodeProbe interface
   method System.Void OnNodeBoundary(in Flos.NodeBoundary boundary)
 type Flos.InboxBatch<T> ref struct
   method System.Void Dispose()
-  method System.Void Read(Flos.InboxBatchReader<T> reader)
   property System.Int32 Count { get; }
-type Flos.InboxBatchReader<T> sealed class : System.MulticastDelegate
-  constructor Flos.InboxBatchReader<T>(System.Object object, System.IntPtr method)
-  method System.IAsyncResult BeginInvoke(System.ReadOnlySpan<T> items, System.AsyncCallback callback, System.Object object)
-  method System.Void EndInvoke(System.IAsyncResult result)
-  method System.Void Invoke(System.ReadOnlySpan<T> items)
+  property System.ReadOnlySpan<T> Items { get; }
 type Flos.InboxWriteResult enum : System.Byte
   field Flos.InboxWriteResult Accepted = 0
   field Flos.InboxWriteResult Closed = 2
@@ -188,7 +183,7 @@ type Flos.ScheduleEdge readonly struct
   property System.Int32 AfterNodeIndex { get; }
   property System.Int32 BeforeNodeIndex { get; }
 type Flos.ScheduleHandle<TInput, TOutput> sealed class
-  method Flos.RunOutcome<TOutput> TryRun(TInput input)
+  method Flos.RunOutcome<TOutput> Run(TInput input)
 type Flos.ScheduleId readonly struct implements System.IEquatable<Flos.ScheduleId>
   constructor Flos.ScheduleId(System.String value)
   method System.Boolean Equals(Flos.ScheduleId other)

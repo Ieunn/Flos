@@ -223,8 +223,6 @@ internal sealed class OperationReservation
     internal bool IsReleased { get; set; }
 
     internal OperationFaultRecord? StartupFault { get; set; }
-
-    internal Task? Observation { get; set; }
 }
 
 internal sealed class OperationFaultRecord

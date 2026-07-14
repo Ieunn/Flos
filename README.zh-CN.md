@@ -52,7 +52,7 @@ try
 {
     await build.Runtime.StartAsync();
 
-    RunOutcome<int> outcome = handle.TryRun(3);
+    RunOutcome<int> outcome = handle.Run(3);
     if (outcome.TryGetCompleted(out CompletedRun<int> completed))
     {
         Console.WriteLine(completed.Output);
@@ -68,7 +68,7 @@ finally
 }
 ```
 
-宿主调用 `TryRun`，Flos 不会安装或驱动主循环。调度节点使用 `ScheduleStep<TInput>`；其只读
+宿主调用 `Run`，Flos 不会安装或驱动主循环。调度节点使用 `ScheduleStep<TInput>`；其只读
 `in` 参数使 C# 编译器直接拒绝异步实现。长时间工作由 `ModuleOperations` 或宿主设施承载，完成后
 可将不可变结果写入 `BoundedInbox<T>`，由后续调用读取。
 

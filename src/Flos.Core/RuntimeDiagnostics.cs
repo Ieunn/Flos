@@ -199,7 +199,6 @@ public sealed partial class GameRuntime
 {
     private readonly bool _isNodeTrackingEnabled;
     private readonly NodeTrackingState? _nodeTracking;
-    private readonly ExecutionObservationMode _executionObservationMode;
     private INodeProbe? _nodeProbe;
     private Exception? _nodeProbeError;
     private long _diagnosticsVersion;
@@ -578,14 +577,6 @@ internal readonly struct TrackedLocation
                 : ExecutionStepKind.Node,
             isOutputFactory ? (int?)null : (int)nodeCode);
     }
-}
-
-internal enum ExecutionObservationMode : byte
-{
-    None = 0,
-    Tracking = 1,
-    Probe = 2,
-    TrackingAndProbe = 3
 }
 
 internal sealed class OutstandingOperationOrdinalComparer : IComparer<OutstandingOperation>

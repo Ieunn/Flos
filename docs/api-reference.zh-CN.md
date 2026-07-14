@@ -69,7 +69,7 @@ Core 只返回 `Completed` 与 `Faulted` 两种结果分支。结果结构的默
 | 类型 | 职责 |
 |---|---|
 | `BoundedInbox<T>` | 接收有界的多生产者写入，并向单一消费者分离批次 |
-| `InboxBatch<T>`、`InboxBatchReader<T>` | 在同步作用域内零拷贝读取一个已分离批次 |
+| `InboxBatch<T>` | 在同步租约内以零拷贝 span 读取一个已分离批次 |
 | `InboxWriteResult` | 报告写入已接收、容量已满或已经关闭 |
 | `FixedStepAccumulator` | 根据宿主提供的时长计算到期完整步数与余量 |
 

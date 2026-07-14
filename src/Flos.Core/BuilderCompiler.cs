@@ -413,8 +413,7 @@ internal static class BuilderCompiler
                 OwnedResourceDeclaration resource = declaration.OwnedResources[resourceIndex];
                 resources[resourceIndex] = new OwnedResource(
                     resource.Resource,
-                    resource.IsAsync,
-                    isPrebuilt: true);
+                    resource.IsAsync);
             }
 
             modules[planIndex] = new CompiledModule(

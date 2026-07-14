@@ -147,13 +147,6 @@ public sealed class RuntimeBuild
         }
 
         CompiledSchedule compiled = Runtime.Compiled.Schedules[scheduleIndex];
-        if (compiled.ScheduleIndex != scheduleIndex)
-        {
-            throw new ArgumentException(
-                "The Schedule token was not compiled by this RuntimeBuild.",
-                nameof(schedule));
-        }
-
         lock (compiled)
         {
             if (compiled.Handle is null)
@@ -184,13 +177,6 @@ public sealed partial class GameRuntime
             ? new NodeTrackingState()
             : null;
         _nodeProbe = compiled.NodeProbe;
-        _executionObservationMode = (ExecutionObservationMode)(
-            (compiled.IsNodeTrackingEnabled
-                ? (byte)ExecutionObservationMode.Tracking
-                : (byte)ExecutionObservationMode.None) |
-            (compiled.NodeProbe is not null
-                ? (byte)ExecutionObservationMode.Probe
-                : (byte)ExecutionObservationMode.None));
         InitializeLifecycle();
     }
 

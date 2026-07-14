@@ -47,7 +47,7 @@
 
 ## 调度调用
 
-调度会编译为一个节点数组。`TryRun` 同步执行该数组，不会代替调用方启动后台任务。同一运行时
+调度会编译为一个节点数组。`Run` 同步执行该数组，不会代替调用方启动后台任务。同一运行时
 内的全部句柄共享一个调用互斥边界，因此同一时刻只能执行一次调用。
 
 节点实现 `ScheduleStep<TInput>`。`in` 参数使 C# 异步方法和异步 lambda 无法匹配该委托，
@@ -91,19 +91,16 @@
 `Accepted`、`Full` 或 `Closed`，不会等待可用容量。消费者调用 `DetachAll`，在同步作用域内处理
 返回的 `InboxBatch<T>`，释放该批次后才能再次分离。
 
-每个生产者都应按项目策略处理三种写入结果。非空批次是一段借用租约；`Read` 回调只在一次同步
-调用中取得零拷贝 span，安全 C# 无法在租约归还缓冲区后继续保留该 span。使用不含 `await` 的
-`using` 作用域可以清楚限定批次有效期，代际校验会拦截过期批次副本的读取与缓冲区归还。
+每个生产者都应按项目策略处理三种写入结果。非空批次是一段借用租约；`Items` 属性在批次释放前
+以零拷贝 span 公开已经分离的值。使用不含 `await` 的 `using` 作用域可以清楚限定租约，并在该
+作用域内完成 span 消费。代际校验会拦截过期批次副本对缓冲区的错误归还。
 
 ```csharp
 using InboxBatch<Message> batch = inbox.DetachAll();
-batch.Read(items =>
+foreach (Message message in batch.Items)
 {
-    for (int index = 0; index < items.Length; index++)
-    {
-        Consume(items[index]);
-    }
-});
+    Consume(message);
+}
 ```
 
 关闭收件箱会拒绝后续写入，已经接收的值仍可进行最终读取。收件箱不规定竞争生产者之间的业务
@@ -122,6 +119,6 @@ batch.Read(items =>
 诊断时钟，也不依赖独立诊断软件包。
 
 关闭节点跟踪与探针时，Core 保持直接执行预编译数组的循环，不增加逐节点观察工作。生命周期与
-受管理操作使用的回调域只存在于异步冷路径，不进入 `TryRun`。
+受管理操作使用的回调域只存在于异步冷路径，不进入 `Run`。
 
 有关应用循环中的放置位置和关闭顺序，请继续阅读[宿主接入](host-integration.zh-CN.md)。

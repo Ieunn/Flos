@@ -81,7 +81,7 @@ try
     await runtime.StartAsync();
 
     RunOutcome<TurnOutput> outcome =
-        handle.TryRun(new TurnInput(Movement: 1, Interact: false));
+        handle.Run(new TurnInput(Movement: 1, Interact: false));
 
     if (outcome.TryGetCompleted(out CompletedRun<TurnOutput> completed))
     {
@@ -98,7 +98,7 @@ finally
 }
 ```
 
-`TryRun` 在调用线程上执行，所有节点和输出工厂结束后才会返回。宿主必须先检查执行结果，再使用
+`Run` 在调用线程上执行，所有节点和输出工厂结束后才会返回。宿主必须先检查执行结果，再使用
 其中的输出。节点抛出异常时，运行时会记录首个执行故障，本次调用不会产生已完成输出。
 该完成边界负责 Core 的输出发布与序号提交；此前已经写入的项目状态、配置和原生系统状态会继续
 保留。

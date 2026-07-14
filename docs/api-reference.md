@@ -71,7 +71,7 @@ Core returns only the `Completed` and `Faulted` outcome arms. The default result
 | Type | Responsibility |
 |---|---|
 | `BoundedInbox<T>` | Accept bounded multi-producer writes and detach batches for one consumer |
-| `InboxBatch<T>`, `InboxBatchReader<T>` | Provide a synchronous zero-copy read lease over one detached batch |
+| `InboxBatch<T>` | Provide synchronous zero-copy span access to one detached batch lease |
 | `InboxWriteResult` | Report accepted, full, or closed writes |
 | `FixedStepAccumulator` | Track due whole steps and remainder using a host-supplied duration |
 

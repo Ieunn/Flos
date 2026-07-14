@@ -47,7 +47,6 @@ public sealed class RuntimeBuilder
             id,
             _root.Schedules.Count);
         var schedule = new ScheduleBuilder<TInput, TOutput>(definition);
-        definition.BuilderToken = schedule;
         _root.Schedules.Add(definition);
         return schedule;
     }
@@ -550,8 +549,6 @@ internal abstract class ScheduleDefinition
     internal string Id { get; }
 
     internal int RegistrationOrdinal { get; }
-
-    internal object BuilderToken { get; set; } = null!;
 
     internal IReadOnlyList<NodeDeclaration> Nodes => _nodes;
 

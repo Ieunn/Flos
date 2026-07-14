@@ -107,7 +107,7 @@ loop. A headless simulation can call one from a fixed-step loop. A web applicati
 after request decoding and authorization. The essential code is the same:
 
 ```csharp
-RunOutcome<FrameOutput> outcome = composition.Frame.TryRun(input);
+RunOutcome<FrameOutput> outcome = composition.Frame.Run(input);
 
 if (outcome.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 {

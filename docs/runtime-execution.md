@@ -59,7 +59,7 @@ defined boundary, commonly through `BoundedInbox<T>`.
 
 ## Schedule invocations
 
-A Schedule is compiled to one node array. `TryRun` executes that array synchronously and never
+A Schedule is compiled to one node array. `Run` executes that array synchronously and never
 starts background work on behalf of the caller. All handles in one Runtime share a single
 invocation admission boundary, so two invocations cannot execute concurrently within that Runtime.
 
@@ -113,20 +113,17 @@ consumer calls `DetachAll`, processes the returned `InboxBatch<T>` synchronously
 batch before detaching another.
 
 Every producer handles all three write results according to project policy. A non-empty batch is a
-borrowed lease. Its `Read` callback receives the zero-copy span only for the synchronous call, so
-safe C# cannot retain the span after the lease returns its buffer. A `using` scope with no `await`
-keeps the batch lifetime visible, while generation checks reject reads and buffer returns made
-through stale batch copies.
+borrowed lease. Its `Items` property exposes the detached values as a zero-copy span until the batch
+is disposed. A `using` scope with no `await` keeps the lease lifetime visible, and the span is
+consumed within that scope. Generation checks reject invalid buffer returns made through stale batch
+copies.
 
 ```csharp
 using InboxBatch<Message> batch = inbox.DetachAll();
-batch.Read(items =>
+foreach (Message message in batch.Items)
 {
-    for (int index = 0; index < items.Length; index++)
-    {
-        Consume(items[index]);
-    }
-});
+    Consume(message);
+}
 ```
 
 Closing an inbox rejects later writes while preserving already accepted values for a final drain.
@@ -149,7 +146,7 @@ diagnostic clock or require an external diagnostics package.
 
 With tracking and probing disabled, Core keeps the direct precompiled node loop and adds no
 per-node observation work. The Runtime callback scope used for lifecycle and managed-operation
-cycle prevention stays on cold asynchronous paths and does not enter `TryRun`.
+cycle prevention stays on cold asynchronous paths and does not enter `Run`.
 
 For application-loop placement and teardown order, continue with
 [Host integration](host-integration.md).

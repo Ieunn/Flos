@@ -28,7 +28,7 @@ try
 {
     await build.Runtime.StartAsync();
 
-    RunOutcome<int> outcome = handle.TryRun(3);
+    RunOutcome<int> outcome = handle.Run(3);
     if (outcome.TryGetCompleted(out CompletedRun<int> completed))
     {
         Console.WriteLine(completed.Output);

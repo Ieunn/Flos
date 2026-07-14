@@ -25,7 +25,7 @@
 ## 名词与契约
 
 文中的运行时、模块、调度和调用，分别围绕 `GameRuntime`、`ModuleBuilder`、
-`ScheduleBuilder<TInput,TOutput>` 与一次 `TryRun` 执行展开。公共类型和成员使用代码格式标记。
+`ScheduleBuilder<TInput,TOutput>` 与一次 `Run` 执行展开。公共类型和成员使用代码格式标记。
 示例里的项目类型只用于说明用法，不属于 Flos 公共 API。
 
 本指南说明编程模型和接入方式。软件包生成的 XML 文档记录每个成员的精确契约，包括参数、

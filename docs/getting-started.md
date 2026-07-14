@@ -89,7 +89,7 @@ try
     await runtime.StartAsync();
 
     RunOutcome<TurnOutput> outcome =
-        handle.TryRun(new TurnInput(Movement: 1, Interact: false));
+        handle.Run(new TurnInput(Movement: 1, Interact: false));
 
     if (outcome.TryGetCompleted(out CompletedRun<TurnOutput> completed))
     {
@@ -106,7 +106,7 @@ finally
 }
 ```
 
-`TryRun` executes on the caller's thread and returns only after all nodes and the output factory
+`Run` executes on the caller's thread and returns only after all nodes and the output factory
 finish. The host must inspect the outcome before using the output. A node exception commits the
 Runtime's first execution fault and prevents a partial result from being presented as completed.
 The completion boundary governs Core's output publication and sequence; changes already made to
