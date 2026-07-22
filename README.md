@@ -92,11 +92,15 @@ member.
 The repository pins its .NET SDK in `global.json`.
 
 ```sh
-dotnet restore Flos.slnx
+dotnet restore Flos.slnx --locked-mode --force
 dotnet build Flos.slnx -c Release --no-restore
+dotnet test Flos.slnx -c Release --no-build
 ```
 
-The 0.1 solution contains only `Flos.Core` and `Flos.Config`.
+The 0.1 solution contains the two production packages and separate black-box test projects for
+composition, lifecycle, execution admission, host utilities, and configuration publication.
+GitHub Actions repeats the locked Release build and complete test matrix on every push and pull
+request.
 
 ## Scope
 

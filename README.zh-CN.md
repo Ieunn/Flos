@@ -157,11 +157,13 @@ public sealed class PongGame
 仓库通过 `global.json` 固定 .NET SDK 版本。
 
 ```sh
-dotnet restore Flos.slnx
+dotnet restore Flos.slnx --locked-mode --force
 dotnet build Flos.slnx -c Release --no-restore
+dotnet test Flos.slnx -c Release --no-build
 ```
 
-0.1 解决方案只包含 `Flos.Core` 与 `Flos.Config`。
+0.1 解决方案包含两个正式软件包，以及分别覆盖组合、生命周期、执行准入、宿主工具与配置发布的
+黑盒测试项目。GitHub Actions 会在每次推送与拉取请求中重放锁定依赖的 Release 构建和完整测试矩阵。
 
 ## 范围
 

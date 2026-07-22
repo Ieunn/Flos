@@ -8,8 +8,14 @@
 !/README.zh-CN.md
 !/LICENSE*
 !/Directory.Build.props
+!/Directory.Packages.props
 !/Flos.slnx
 !/global.json
+!/NuGet.Config
+
+!/.github/
+!/.github/workflows/
+!/.github/workflows/ci.yml
 
 !/src/
 /src/*
@@ -19,6 +25,12 @@
 !/src/Flos.Core/**
 !/src/Flos.Config/
 !/src/Flos.Config/**
+
+!/tests/
+!/tests/Flos.Core.Tests/
+!/tests/Flos.Core.Tests/**
+!/tests/Flos.Config.Tests/
+!/tests/Flos.Config.Tests/**
 
 !/docs/
 /docs/*

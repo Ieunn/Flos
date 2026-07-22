@@ -3,4 +3,8 @@
     <Project Path="src/Flos.Core/Flos.Core.csproj" />
     <Project Path="src/Flos.Config/Flos.Config.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Flos.Core.Tests/Flos.Core.Tests.csproj" />
+    <Project Path="tests/Flos.Config.Tests/Flos.Config.Tests.csproj" />
+  </Folder>
 </Solution>
