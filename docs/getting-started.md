@@ -184,14 +184,16 @@ exception. Flos never creates a loop or implicitly selects which handle the host
 
 `Thread.Sleep` only paces this tiny console loop and keeps it on the thread bound by the default
 `BindOnFirstRun` policy. A host whose sequential callbacks legitimately move between managed
-threads can select `ExecutionThreadPolicy.SerializedAnyThread`; this still forbids concurrent and
-reentrant invocations.
+threads can select `ExecutionThreadPolicy.CallerSerializedAnyThread`; this still forbids concurrent and
+reentrant invocations. It does not queue; callers that prefer a data result can use `TryRun` and
+handle `RunStatus.Busy`.
 
 ## Understand the Schedule
 
 `Simulate` places `PongGame.Tick` in the standard simulation region. Larger Schedules can also use
 `Ingest` and `Observe`, or compose a custom directed acyclic graph with `Step`, `Anchor`, `Before`,
-and `After`.
+and `After`. Standard-region declarations are connected in declaration order; unconstrained nodes
+in a custom DAG use registration order only as a deterministic tie-breaker.
 
 `ScheduleStep<TInput>` passes input through a read-only `in` reference. A method group therefore
 binds directly to `Tick(in PongInput)`, and C# rejects an `async` implementation of that signature.
@@ -207,13 +209,17 @@ When a Schedule has Unit input, its bound handle provides `Run()` so the host do
 ## Read the result
 
 `RunResult<TOutput>` is a discriminated result. `TryGetCompleted` returns one `CompletedRun<TOutput>`
-containing `Output`, `ScheduleId`, and the committed zero-based `Sequence`. `TryGetFault` returns
-the Runtime's first cached execution or managed-operation fault. The default result has
-`RunStatus.Invalid`, but Core itself returns only Completed or Faulted results.
+containing `Output`, `ScheduleId`, and the completed zero-based `Sequence`. `TryGetFault` returns a
+Schedule-local or Runtime-wide fault. `TryRun` can additionally return `Busy`; the default result
+has `RunStatus.Invalid`.
 
 A failed invocation does not produce a `CompletedRun`. Effects that project code already applied
 to its own state or a platform API are not rolled back, so presentation and replication normally
 consume only the completed arm.
+
+The default `StopSchedule` failure policy keeps other Schedules usable. A Schedule whose project
+state is rebuilt for every attempt can explicitly select `Retryable`; lifecycle-critical execution
+can select `StopRuntime`.
 
 ## Grow the composition
 

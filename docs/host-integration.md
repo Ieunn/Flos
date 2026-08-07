@@ -117,14 +117,17 @@ if (result.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 }
 else if (result.TryGetFault(out RuntimeFault? fault))
 {
-    CloseInput();
-    PublishFault(fault);
+    ApplyScheduleFailurePolicy(fault);
 }
 ```
 
 Only a completed output should reach presentation, replication, or a response. The first successful
 invocation also establishes thread affinity under the default execution policy, so the host should
 make that call from the thread intended to own execution.
+
+`ApplyScheduleFailurePolicy` is project policy: a stopped Schedule normally closes only its own
+route, a retryable Schedule may rebuild its draft and try again, and a Runtime-wide fault closes all
+input. `WhenFaulted` observes only the last case and managed-operation faults.
 
 Schedule nodes are synchronous `ScheduleStep<TInput>` implementations. Host coroutines and
 frame-aware awaitables can run beside Flos, and `ModuleOperations` covers Runtime-owned tasks. Both

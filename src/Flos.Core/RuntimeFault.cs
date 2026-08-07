@@ -3,7 +3,7 @@ using System;
 namespace Flos
 {
 
-/// <summary>Identifies the execution boundary that produced a Runtime fault.</summary>
+/// <summary>Identifies the execution boundary that produced a captured fault.</summary>
 public enum RuntimeFaultKind : byte
 {
     /// <summary>A Schedule node threw while an Invocation was executing.</summary>
@@ -17,7 +17,7 @@ public enum RuntimeFaultKind : byte
 }
 
 /// <summary>
-/// Describes the first fault committed by one Runtime while preserving its original exception.
+/// Describes a captured Schedule or managed-operation fault while preserving its exception.
 /// </summary>
 /// <remarks>
 /// Instances are created only by Core. Location properties not applicable to <see cref="Kind"/>

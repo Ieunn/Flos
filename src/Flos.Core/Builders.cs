@@ -106,7 +106,7 @@ public sealed class RuntimeBuilder
     {
         _root.EnsureMutable();
         if (policy != ExecutionThreadPolicy.BindOnFirstRun &&
-            policy != ExecutionThreadPolicy.SerializedAnyThread)
+            policy != ExecutionThreadPolicy.CallerSerializedAnyThread)
         {
             throw new ArgumentOutOfRangeException(nameof(policy));
         }
@@ -442,6 +442,9 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     private readonly ScheduleDefinition<TInput, TOutput> _definition;
     private ScheduleNode? _inputApplied;
     private ScheduleNode? _simulationCompleted;
+    private ScheduleNode? _lastIngest;
+    private ScheduleNode? _lastSimulation;
+    private ScheduleNode? _lastObservation;
 
     internal ScheduleBuilder(ScheduleDefinition<TInput, TOutput> definition)
     {
@@ -449,6 +452,45 @@ public sealed class ScheduleBuilder<TInput, TOutput>
     }
 
     internal ScheduleDefinition<TInput, TOutput> Definition => _definition;
+
+    /// <summary>Configures how a project-code exception affects later execution.</summary>
+    /// <param name="policy">The failure boundary for this Schedule.</param>
+    /// <returns>This Schedule builder.</returns>
+    /// <remarks>
+    /// The default is <see cref="ScheduleFailurePolicy.StopSchedule"/>. Retryable execution
+    /// never rolls back project state; select it only when every attempt rebuilds or replaces
+    /// its own mutable draft before doing work.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="policy"/> is unknown.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A conflicting policy was already selected, or the builder is frozen.
+    /// </exception>
+    public ScheduleBuilder<TInput, TOutput> UseFailurePolicy(
+        ScheduleFailurePolicy policy)
+    {
+        _definition.Root.EnsureMutable();
+        if (policy != ScheduleFailurePolicy.StopSchedule &&
+            policy != ScheduleFailurePolicy.Retryable &&
+            policy != ScheduleFailurePolicy.StopRuntime)
+        {
+            throw new ArgumentOutOfRangeException(nameof(policy));
+        }
+
+        if (_definition.HasExplicitFailurePolicy)
+        {
+            if (_definition.FailurePolicy != policy)
+            {
+                throw new InvalidOperationException(
+                    "The Schedule failure policy is already configured.");
+            }
+
+            return this;
+        }
+
+        _definition.FailurePolicy = policy;
+        _definition.HasExplicitFailurePolicy = true;
+        return this;
+    }
 
     /// <summary>Registers a synchronous Schedule node.</summary>
     /// <param name="id">The non-empty node ID, unique within this Schedule.</param>
@@ -547,13 +589,31 @@ public sealed class ScheduleBuilder<TInput, TOutput>
         switch (region)
         {
             case StandardLogicRegion.Ingest:
+                if (_lastIngest is not null)
+                {
+                    node.After(_lastIngest);
+                }
+
                 node.Before(_inputApplied!);
+                _lastIngest = node;
                 break;
             case StandardLogicRegion.Simulate:
+                if (_lastSimulation is not null)
+                {
+                    node.After(_lastSimulation);
+                }
+
                 node.After(_inputApplied!).Before(_simulationCompleted!);
+                _lastSimulation = node;
                 break;
             case StandardLogicRegion.Observe:
+                if (_lastObservation is not null)
+                {
+                    node.After(_lastObservation);
+                }
+
                 node.After(_simulationCompleted!);
+                _lastObservation = node;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(region));
@@ -686,6 +746,7 @@ internal abstract class ScheduleDefinition
         _edges = new List<NodeEdgeDeclaration>();
         _associations = new List<NodeModuleAssociation>();
         CompletionFactories = new List<Delegate>();
+        FailurePolicy = ScheduleFailurePolicy.StopSchedule;
     }
 
     internal BuilderRoot Root { get; }
@@ -708,6 +769,10 @@ internal abstract class ScheduleDefinition
         CompletionFactories.Count == 0
             ? DefaultOutputFactory!
             : CompletionFactories[0];
+
+    internal ScheduleFailurePolicy FailurePolicy { get; set; }
+
+    internal bool HasExplicitFailurePolicy { get; set; }
 
     internal BuildToken? BuildToken { get; set; }
 

@@ -76,33 +76,42 @@ host coroutine/awaitable facility or `ModuleOperations`; results return through 
 input boundary. Jobs needed by the current invocation must be joined before the node returns.
 
 The default `BindOnFirstRun` policy binds successful execution to the managed thread that wins the
-first admission. `SerializedAnyThread` allows later sequential invocations on different managed
-threads. It does not make project objects thread-safe and does not permit concurrent or reentrant
-execution.
+first admission. `CallerSerializedAnyThread` allows later sequential invocations on different managed
+threads when the caller provides serialization. It does not queue work or make project objects
+thread-safe. `TryRun` returns `Busy` instead of throwing when another thread owns admission;
+reentrant execution is always rejected.
 
 An invocation returns a discriminated `RunResult<TOutput>`:
 
 | Status | Meaning |
 |---|---|
 | `Completed` | Every node and the completion factory completed; `TryGetCompleted` yields a `CompletedRun<TOutput>` containing `Output`, `ScheduleId`, and `Sequence` |
-| `Faulted` | The Runtime already has a first fault from Schedule execution or an accepted operation; the result carries that cached `RuntimeFault` |
+| `Faulted` | Project execution failed, this Schedule is already stopped, or the Runtime has a fault; `TryGetFault` yields the corresponding `RuntimeFault` |
+| `Busy` | `TryRun` observed another thread executing an Invocation; no project code ran |
 | `Invalid` | The default value of the result struct; Core does not return this status |
 
 Caller contract violations, such as executing before startup or violating thread affinity, throw
 synchronously. They are distinct from project-code exceptions captured as Runtime faults.
 
-Completed output and sequence form a Core control-plane commit. A failed invocation does not undo
+Completed output and sequence form a Core control-plane completion. A failed invocation does not undo
 project state writes, a `ConfigSlot` publication, or effects already sent to engine and platform
 APIs. Projects place irreversible presentation effects after a completed outcome when that ordering
 matters.
 
+Each Schedule selects a `ScheduleFailurePolicy`. `StopSchedule` is the default and caches the first
+fault only on that Schedule. `Retryable` leaves it usable and retries the same sequence; projects
+must rebuild their own draft because Flos performs no rollback. `StopRuntime` closes all Schedule
+and operation admission. `ScheduleHandle.Fault` and `ScheduleStatus` expose Schedule-local faults.
+
 Once an invocation passes admission, it runs to its boundary even if Stop or a background fault
-arrives concurrently. A successfully produced output commits before that pending background fault;
+arrives concurrently. A successful completion is recorded before that pending background fault;
 the fault signal becomes visible before shutdown can pass the invocation drain.
 
 ## Fault observation
 
-`GameRuntime.WhenFaulted` completes once with the first committed Runtime fault. Hosts can retain a
+`GameRuntime.WhenFaulted` completes once with the first Runtime-wide fault from a `StopRuntime`
+Schedule or managed operation. A `StopSchedule` or `Retryable` fault remains local and is returned
+by that handle instead. Hosts can retain a
 managed task that observes this signal and closes their own input route. Thread-affine platform
 cleanup should then be performed from the appropriate host callback.
 

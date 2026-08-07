@@ -48,6 +48,8 @@ while (ShouldContinue())
 `ModuleOperations`，不可变结果可通过 `BoundedInbox<T>` 进入后续调用。
 
 模块提供有序启动、完整回滚、逆序清理和显式所有权。`RuntimePlan`、`RuntimeDiagnostics` 与
-`RuntimeFault` 分别公开静态结构、竞争性观察和首个调度或操作故障。
+`RuntimeFault` 分别公开静态结构、竞争性观察以及调度局部或运行时级故障。标准逻辑阶段按声明顺序
+组成管线，自定义 DAG 与失败边界仍保持显式。`FlosCompatibility.ExecutionContractId` 为确定性
+持久化数据提供不依赖每次源码修订的行为级身份。
 
 Flos 0.1 属于 1.0 前版本，后续 0.x 版本仍可能调整公共 API。

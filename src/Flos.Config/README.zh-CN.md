@@ -35,12 +35,12 @@ GameConfig current = slot.CurrentValue;
 不负责文件解码或对象图复制。
 
 同步取得候选值时，`Stage(candidate)` 是最短路径。若多个来源在收到事件后异步解码，应在事件到达
-时先分配顺序令牌，解码完成后再携带同一令牌暂存：
+时先创建一次性提案，解码完成后再用同一提案暂存：
 
 ```csharp
-ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+ConfigProposal<GameConfig> proposal = slot.BeginProposal();
 GameConfig decoded = await DecodeAsync(sourceEvent);
-ConfigStageResult result = slot.Stage(proposal, decoded);
+ConfigStageResult result = proposal.Stage(decoded);
 
 if (result.Status == ConfigStageStatus.Staged)
 {
@@ -48,7 +48,7 @@ if (result.Status == ConfigStageStatus.Staged)
 }
 ```
 
-令牌记录来源事件的顺序，而不是异步解码完成顺序。因此较早到达但较晚完成的有效候选值，不能
-覆盖已经暂存的较新有效候选值。
+提案记录来源事件的顺序，而不是异步解码完成顺序。因此较早到达但较晚完成的有效候选值，不能
+覆盖已经暂存的较新有效候选值。没有候选值时调用 `proposal.Discard()`；每个提案只能完成一次。
 
 Flos 0.1 属于 1.0 前版本，后续 0.x 版本仍可能调整公共 API。

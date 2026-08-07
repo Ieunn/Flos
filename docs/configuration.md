@@ -90,10 +90,10 @@ when its decoding happens to finish:
 ```csharp
 async Task DecodeAndStageAsync(ConfigSlot<GameConfig> slot, SourceEvent sourceEvent)
 {
-    ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+    ConfigProposal<GameConfig> proposal = slot.BeginProposal();
     GameConfig candidate = await DecodeAsync(sourceEvent);
 
-    ConfigStageResult result = slot.Stage(proposal, candidate);
+    ConfigStageResult result = proposal.Stage(candidate);
     if (result.Status == ConfigStageStatus.Rejected)
     {
         Report(result.Issues);
@@ -101,10 +101,11 @@ async Task DecodeAndStageAsync(ConfigSlot<GameConfig> slot, SourceEvent sourceEv
 }
 ```
 
-The token preserves source arrival order across the asynchronous gap. If event 2 finishes decoding
+The single-use proposal preserves source arrival order across the asynchronous gap. If event 2 finishes decoding
 and stages a valid candidate before event 1, the later attempt to stage event 1 is Superseded. If
 event 2 is invalid, it does not prevent the older valid candidate from becoming pending; the rule
-is latest-valid-wins. A token is valid only for the slot that created it.
+is latest-valid-wins. If decoding produces no candidate, call `proposal.Discard()`; every proposal
+can be completed exactly once.
 
 ## Apply from one authoritative writer
 

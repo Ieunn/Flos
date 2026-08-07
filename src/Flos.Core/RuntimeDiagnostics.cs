@@ -43,13 +43,21 @@ public readonly struct ExecutionLocation
     public int? NodeIndex { get; }
 }
 
-/// <summary>Reports one Schedule's best-effort completion progress.</summary>
+/// <summary>Reports one Schedule's best-effort execution status.</summary>
 public readonly struct ScheduleStatus
 {
-    internal ScheduleStatus(int scheduleIndex, long lastCompletedSequence)
+    internal ScheduleStatus(
+        int scheduleIndex,
+        long lastCompletedSequence,
+        ScheduleFailurePolicy failurePolicy,
+        RuntimeFault? fault,
+        RuntimeFault? lastFault)
     {
         ScheduleIndex = scheduleIndex;
         LastCompletedSequence = lastCompletedSequence;
+        FailurePolicy = failurePolicy;
+        Fault = fault;
+        LastFault = lastFault;
     }
 
     /// <summary>Gets the Schedule index in the same Runtime's frozen Plan.</summary>
@@ -57,6 +65,15 @@ public readonly struct ScheduleStatus
 
     /// <summary>Gets the last committed sequence, or -1 when none has completed.</summary>
     public long LastCompletedSequence { get; }
+
+    /// <summary>Gets the configured project-code failure boundary.</summary>
+    public ScheduleFailurePolicy FailurePolicy { get; }
+
+    /// <summary>Gets the cached terminal Schedule fault, or null while it remains usable.</summary>
+    public RuntimeFault? Fault { get; }
+
+    /// <summary>Gets the most recent Schedule fault, including a retryable one.</summary>
+    public RuntimeFault? LastFault { get; }
 }
 
 /// <summary>Identifies one accepted operation present during a competitive capture.</summary>
@@ -220,7 +237,7 @@ public sealed partial class GameRuntime
     {
         long versionBefore = ReadDiagnosticsVersion();
         CompiledSchedule[] compiledSchedules = Compiled.Schedules;
-        var sequenceValues = new long[compiledSchedules.Length];
+        var schedules = new ScheduleStatus[compiledSchedules.Length];
         CompiledModule[] compiledModules = Compiled.Modules;
 
         RuntimeState state;
@@ -236,8 +253,13 @@ public sealed partial class GameRuntime
                  scheduleIndex < compiledSchedules.Length;
                  scheduleIndex++)
             {
-                sequenceValues[scheduleIndex] =
-                    compiledSchedules[scheduleIndex].LastCompletedSequence;
+                CompiledSchedule schedule = compiledSchedules[scheduleIndex];
+                schedules[scheduleIndex] = new ScheduleStatus(
+                    scheduleIndex,
+                    schedule.LastCompletedSequence,
+                    schedule.FailurePolicy,
+                    schedule.Fault,
+                    schedule.LastFault);
             }
 
             int operationCount = 0;
@@ -262,16 +284,6 @@ public sealed partial class GameRuntime
                     reservations,
                     ref reservationIndex);
             }
-        }
-
-        var schedules = new ScheduleStatus[sequenceValues.Length];
-        for (int scheduleIndex = 0;
-             scheduleIndex < sequenceValues.Length;
-             scheduleIndex++)
-        {
-            schedules[scheduleIndex] = new ScheduleStatus(
-                scheduleIndex,
-                sequenceValues[scheduleIndex]);
         }
 
         var operations = new OutstandingOperation[reservations.Length];

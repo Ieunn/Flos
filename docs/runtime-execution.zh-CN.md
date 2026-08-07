@@ -59,15 +59,16 @@
 `ModuleOperations` 承载，结果从后续输入边界返回。本次调用依赖的作业必须在节点返回前完成等待。
 
 默认的 `BindOnFirstRun` 策略会将后续执行绑定到首次成功进入调用的托管线程。
-`SerializedAnyThread` 允许顺序调用来自不同托管线程。该策略不会使项目对象自动获得线程安全性，
-也不允许并发或重入执行。
+`CallerSerializedAnyThread` 允许调用方已经串行化的调用来自不同托管线程；它不会排队，也不会使
+项目对象自动获得线程安全性。另一线程占用准入时，`TryRun` 返回 `Busy`；重入始终会被拒绝。
 
 一次调用返回判别式 `RunResult<TOutput>`：
 
 | 状态 | 含义 |
 |---|---|
 | `Completed` | 全部节点和输出工厂执行成功；`TryGetCompleted` 返回同一次提交的 `CompletedRun<TOutput>` |
-| `Faulted` | 运行时已经记录来自调度执行或已接收操作的首个故障，结果携带缓存的 `RuntimeFault` |
+| `Faulted` | 项目执行失败、当前调度已停止，或运行时存在故障；`TryGetFault` 返回对应 `RuntimeFault` |
+| `Busy` | `TryRun` 发现另一线程正在执行调用；没有项目代码运行 |
 | `Invalid` | 结果结构的默认值；Core 不会返回此状态 |
 
 `CompletedRun<TOutput>` 将 `ScheduleId`、`Sequence` 与 `Output` 放在同一个成功分支中。调用方应先
@@ -76,15 +77,21 @@
 启动前执行、违反线程亲和要求等调用方契约错误会同步抛出异常。项目代码异常会被记录为运行时
 故障，两类失败应分别处理。
 
-已完成输出与序号构成 Core 控制面的提交。失败调用不会撤销项目状态写入、`ConfigSlot` 发布，
+已完成输出与序号构成 Core 控制面的完成边界。失败调用不会撤销项目状态写入、`ConfigSlot` 发布，
 以及已经发送到引擎和平台 API 的效果。项目可以在完成结果之后执行需要严格提交顺序的表现效果。
 
-调用一旦通过准入，即使停止请求或后台故障并发到达，也会执行到本次边界。成功产生的输出会先于
-等待中的后台故障提交；关闭流程通过调用排空点之前，故障信号已经对外可见。
+每个调度通过 `ScheduleFailurePolicy` 选择失败边界。默认 `StopSchedule` 只停止并缓存当前调度的首个
+故障；`Retryable` 保持调度可用并以同一序号重试，但项目必须自行重建草稿，Flos 不负责回滚；
+`StopRuntime` 会关闭整个运行时的调度与异步操作准入。`ScheduleHandle.Fault` 与 `ScheduleStatus`
+公开调度局部故障。
+
+调用一旦通过准入，即使停止请求或后台故障并发到达，也会执行到本次边界。成功完成会先于等待中
+的后台故障被记录；关闭流程通过调用排空点之前，故障信号已经对外可见。
 
 ## 故障观察
 
-`GameRuntime.WhenFaulted` 在首个运行时故障确定后完成一次。宿主可以保留一个受管理任务等待该
+`GameRuntime.WhenFaulted` 只在 `StopRuntime` 调度或受管异步操作产生首个运行时级故障后完成。
+`StopSchedule` 与 `Retryable` 的故障保留在对应句柄上。宿主可以保留一个受管理任务等待该
 信号，并关闭自身的输入入口。涉及线程亲和的平台清理时，应回到适当的宿主回调中执行。
 
 运行时没有故障并完成关闭时，`WhenFaulted` 会在全部已接收调用、操作与清理结束后进入 Canceled。

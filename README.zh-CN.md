@@ -139,7 +139,7 @@ public sealed class PongGame
 
 示例中的 `Thread.Sleep` 只是 Console 宿主的简易节拍，并让默认 `BindOnFirstRun` 下的调用留在
 同一线程；真实宿主通常从自己的帧回调驱动。若宿主保证顺序执行但回调可能换线程，可在构建前选择
-`ExecutionThreadPolicy.SerializedAnyThread`。
+`ExecutionThreadPolicy.CallerSerializedAnyThread`。
 
 调度节点使用 `ScheduleStep<TInput>`；其只读 `in` 参数使 C# 编译器直接拒绝异步实现。长时间工作
 由 `ModuleOperations` 或宿主设施承载，完成后可将不可变结果写入 `BoundedInbox<T>`，由后续调用

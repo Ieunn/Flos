@@ -139,7 +139,8 @@ Schedule，并绑定更多句柄。构建成功后，声明被冻结；已编译
 示例中的 `Thread.Sleep` 只是 Console 宿主提供的简易节拍，并使默认 `BindOnFirstRun` 策略下的
 连续调用留在同一线程。引擎通常直接从主线程帧回调调用；若某个宿主保证调用严格串行，但回调可能
 在不同托管线程继续，可在 Build 前调用
-`builder.UseExecutionThreadPolicy(ExecutionThreadPolicy.SerializedAnyThread)`。
+`builder.UseExecutionThreadPolicy(ExecutionThreadPolicy.CallerSerializedAnyThread)`。
+该策略不负责排队；需要数据化处理竞争时可调用 `TryRun` 并处理 `RunStatus.Busy`。
 
 ## 从 Pong 扩展到完整项目
 
@@ -152,7 +153,8 @@ ScheduleNode solve = updateSpec.Step("world.solve", SolveWorld).After(read);
 updateSpec.Step("world.publish", PublishWorld).After(solve);
 ```
 
-节点注册顺序只确定无约束节点的稳定顺序，不代替依赖边。`node.In(module)` 添加生命周期模块元数据。
+标准管线会在每个阶段内按声明顺序自动建边；只有自定义 DAG 的无约束节点才把注册顺序作为稳定
+排序规则。`node.In(module)` 添加生命周期模块元数据。
 模块可以表达启动依赖、资源所有权和受管理异步操作。
 
 一个 Runtime 也可以公开多个调度。此时使用完整路径并逐个绑定：
@@ -205,8 +207,9 @@ lambda 需要显式写出参数类型和 `in`。C# 会拒绝该签名的异步�
 使用 `ScheduleOutput<TInput,TOutput>` 形式。
 
 `Run` 在调用线程上执行，全部节点和输出工厂成功后才返回 `CompletedRun<TOutput>`。其中的
-`ScheduleId`、`Sequence` 与 `Output` 属于同一次已提交执行。节点抛出异常时，Runtime 记录首个
-执行故障，本次调用不产生完成结果；此前项目已经写入的状态、配置或原生系统效果不会自动回滚。
+`ScheduleId`、`Sequence` 与 `Output` 属于同一次已完成执行。节点抛出异常时，本次调用不产生完成
+结果；默认只停止当前调度，`Retryable` 可由会自行重建草稿的项目显式选择，`StopRuntime` 则升级为
+运行时级故障。此前项目已经写入的状态、配置或原生系统效果不会自动回滚。
 
 标识符为 null 或空字符串时，声明调用分别抛出 `ArgumentNullException` 或
 `ArgumentException`。重复标识符、依赖图成环、缺少输出工厂、混用其他构建器对象、关联冲突和

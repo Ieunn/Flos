@@ -60,6 +60,41 @@ public sealed class CompositionTests
     }
 
     [Fact]
+    public async Task StandardRegionsEncodeDeclarationOrderAsPipelineEdges()
+    {
+        var execution = new System.Collections.Generic.List<string>();
+        var builder = new RuntimeBuilder();
+        ScheduleBuilder<Unit, Unit> schedule = builder.Schedule("tick");
+        schedule.Observe("observe-1", (in Unit _) => execution.Add("observe-1"));
+        schedule.Ingest("ingest-1", (in Unit _) => execution.Add("ingest-1"));
+        schedule.Simulate("simulate-1", (in Unit _) => execution.Add("simulate-1"));
+        schedule.Ingest("ingest-2", (in Unit _) => execution.Add("ingest-2"));
+        schedule.Observe("observe-2", (in Unit _) => execution.Add("observe-2"));
+        schedule.Simulate("simulate-2", (in Unit _) => execution.Add("simulate-2"));
+
+        await using GameRuntime runtime = builder.Build();
+        ScheduleHandle<Unit, Unit> handle = runtime.Bind(schedule);
+        SchedulePlan plan = Assert.Single(runtime.Plan.Schedules);
+        await runtime.StartAsync();
+
+        Assert.Equal(RunStatus.Completed, handle.Run().Status);
+        Assert.Equal(
+            new[]
+            {
+                "ingest-1",
+                "ingest-2",
+                "simulate-1",
+                "simulate-2",
+                "observe-1",
+                "observe-2",
+            },
+            execution);
+        AssertEdge(plan, "ingest-1", "ingest-2");
+        AssertEdge(plan, "simulate-1", "simulate-2");
+        AssertEdge(plan, "observe-1", "observe-2");
+    }
+
+    [Fact]
     public void ModuleCycleProducesStructuredStableError()
     {
         var builder = new RuntimeBuilder();
@@ -100,5 +135,20 @@ public sealed class CompositionTests
         Assert.True(result.TryGetCompleted(out CompletedRun<string> completed));
         Assert.Equal(0, completed.Sequence);
         Assert.Equal("42", completed.Output);
+    }
+
+    private static void AssertEdge(SchedulePlan plan, string beforeId, string afterId)
+    {
+        int before = plan.Nodes
+            .Select((node, index) => (node, index))
+            .Single(pair => pair.node.Id == beforeId)
+            .index;
+        int after = plan.Nodes
+            .Select((node, index) => (node, index))
+            .Single(pair => pair.node.Id == afterId)
+            .index;
+        Assert.Contains(
+            plan.Edges,
+            edge => edge.BeforeNodeIndex == before && edge.AfterNodeIndex == after);
     }
 }

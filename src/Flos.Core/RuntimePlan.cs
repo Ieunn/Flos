@@ -218,16 +218,24 @@ internal sealed class CompiledSchedule
     internal CompiledSchedule(
         int scheduleIndex,
         Delegate?[] steps,
-        Delegate outputFactory)
+        Delegate outputFactory,
+        ScheduleFailurePolicy failurePolicy)
     {
         _scheduleIndex = scheduleIndex;
         Steps = steps;
         OutputFactory = outputFactory;
+        FailurePolicy = failurePolicy;
     }
 
     internal Delegate?[] Steps { get; }
 
     internal Delegate? OutputFactory { get; private set; }
+
+    internal ScheduleFailurePolicy FailurePolicy { get; }
+
+    internal RuntimeFault? Fault { get; set; }
+
+    internal RuntimeFault? LastFault { get; set; }
 
     internal object? Handle { get; set; }
 

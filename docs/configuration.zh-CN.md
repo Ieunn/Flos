@@ -98,10 +98,10 @@ switch (result.Status)
 ```csharp
 async Task ReceiveAsync(ConfigSourceEvent sourceEvent)
 {
-    ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+    ConfigProposal<GameConfig> proposal = slot.BeginProposal();
     GameConfig candidate = await DecodeAsync(sourceEvent);
 
-    ConfigStageResult result = slot.Stage(proposal, candidate);
+    ConfigStageResult result = proposal.Stage(candidate);
     switch (result.Status)
     {
         case ConfigStageStatus.Staged:
@@ -115,9 +115,10 @@ async Task ReceiveAsync(ConfigSourceEvent sourceEvent)
 }
 ```
 
-`ConfigProposalToken<T>` 记录来源到达时分配的序号。即使较新的来源先解码并暂存，随后完成的旧来源
+`ConfigProposal<T>` 记录来源到达时分配的序号。即使较新的来源先解码并暂存，随后完成的旧来源
 也只会得到 `Superseded`，不能覆盖它。只有有效提案参与 latest-valid-wins：较新的无效候选不会
-清除较早的有效候选。令牌只属于创建它的 `ConfigSlot<T>`；默认令牌或其他 Slot 的令牌会被拒绝。
+清除较早的有效候选。提案是一次性对象；没有候选值时调用 `proposal.Discard()`，每个提案只能以
+`Stage` 或 `Discard` 完成一次。
 
 ## 由单一权威写入方发布
 

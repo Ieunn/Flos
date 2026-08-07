@@ -50,11 +50,11 @@ public sealed class ConfigSlotTests
     public void NewerValidProposalWinsEvenWhenOlderFinishesLater()
     {
         var slot = new ConfigSlot<TestConfig>(new TestConfig(0), Validate);
-        ConfigProposalToken<TestConfig> older = slot.BeginProposal();
-        ConfigProposalToken<TestConfig> newer = slot.BeginProposal();
+        ConfigProposal<TestConfig> older = slot.BeginProposal();
+        ConfigProposal<TestConfig> newer = slot.BeginProposal();
 
-        ConfigStageResult newerResult = slot.Stage(newer, new TestConfig(2));
-        ConfigStageResult olderResult = slot.Stage(older, new TestConfig(1));
+        ConfigStageResult newerResult = newer.Stage(new TestConfig(2));
+        ConfigStageResult olderResult = older.Stage(new TestConfig(1));
 
         Assert.Equal(ConfigStageStatus.Staged, newerResult.Status);
         Assert.Equal(ConfigStageStatus.Superseded, olderResult.Status);
@@ -68,11 +68,11 @@ public sealed class ConfigSlotTests
     public void NewerInvalidProposalDoesNotSuppressOlderValidProposal()
     {
         var slot = new ConfigSlot<TestConfig>(new TestConfig(0), Validate);
-        ConfigProposalToken<TestConfig> older = slot.BeginProposal();
-        ConfigProposalToken<TestConfig> newer = slot.BeginProposal();
+        ConfigProposal<TestConfig> older = slot.BeginProposal();
+        ConfigProposal<TestConfig> newer = slot.BeginProposal();
 
-        ConfigStageResult rejected = slot.Stage(newer, new TestConfig(-2));
-        ConfigStageResult staged = slot.Stage(older, new TestConfig(1));
+        ConfigStageResult rejected = newer.Stage(new TestConfig(-2));
+        ConfigStageResult staged = older.Stage(new TestConfig(1));
 
         Assert.Equal(ConfigStageStatus.Rejected, rejected.Status);
         Assert.Single(rejected.Issues);
@@ -84,16 +84,22 @@ public sealed class ConfigSlotTests
     }
 
     [Fact]
-    public void DefaultAndForeignProposalTokensAreRejected()
+    public void ProposalCanBeCompletedExactlyOnceOrDiscarded()
     {
         var slot = new ConfigSlot<TestConfig>(new TestConfig(0), Validate);
-        var other = new ConfigSlot<TestConfig>(new TestConfig(0), Validate);
-        ConfigProposalToken<TestConfig> foreign = other.BeginProposal();
+        ConfigProposal<TestConfig> staged = slot.BeginProposal();
+        ConfigProposal<TestConfig> discarded = slot.BeginProposal();
+        ConfigProposal<TestConfig> rejected = slot.BeginProposal();
 
-        Assert.Throws<ArgumentException>(
-            () => slot.Stage(default, new TestConfig(1)));
-        Assert.Throws<ArgumentException>(
-            () => slot.Stage(foreign, new TestConfig(1)));
+        Assert.Equal(ConfigStageStatus.Staged, staged.Stage(new TestConfig(1)).Status);
+        Assert.Throws<InvalidOperationException>(() => staged.Stage(new TestConfig(2)));
+
+        discarded.Discard();
+        Assert.Throws<InvalidOperationException>(() => discarded.Discard());
+        Assert.Throws<InvalidOperationException>(() => discarded.Stage(new TestConfig(2)));
+
+        Assert.Equal(ConfigStageStatus.Rejected, rejected.Stage(new TestConfig(-1)).Status);
+        Assert.Throws<InvalidOperationException>(() => rejected.Stage(new TestConfig(2)));
     }
 
     [Fact]
@@ -101,7 +107,7 @@ public sealed class ConfigSlotTests
     {
         const int proposalCount = 256;
         var slot = new ConfigSlot<TestConfig>(new TestConfig(0), Validate);
-        ConfigProposalToken<TestConfig>[] tokens = Enumerable.Range(0, proposalCount)
+        ConfigProposal<TestConfig>[] proposals = Enumerable.Range(0, proposalCount)
             .Select(_ => slot.BeginProposal())
             .ToArray();
         var results = new ConfigStageResult[proposalCount];
@@ -109,13 +115,13 @@ public sealed class ConfigSlotTests
         Parallel.For(
             0,
             proposalCount,
-            index => results[index] = slot.Stage(tokens[index], new TestConfig(index)));
+            index => results[index] = proposals[index].Stage(new TestConfig(index)));
 
         Assert.DoesNotContain(results, static result => result.Status == ConfigStageStatus.Rejected);
         Assert.Equal(ConfigStageStatus.Staged, results[^1].Status);
         Assert.True(slot.TryApplyLatest(out ConfigChange<TestConfig>? maybeChange));
         ConfigChange<TestConfig> change = Assert.IsType<ConfigChange<TestConfig>>(maybeChange);
-        Assert.Equal(tokens[^1].ProposalSequence, change.ProposalSequence);
+        Assert.Equal(proposals[^1].ProposalSequence, change.ProposalSequence);
         Assert.Equal(proposalCount - 1, change.Current.Value.Value);
     }
 
