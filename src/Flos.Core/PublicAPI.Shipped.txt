@@ -41,8 +41,10 @@ type Flos.ExecutionStepKind enum : System.Byte
   field Flos.ExecutionStepKind Node = 0
   field Flos.ExecutionStepKind OutputFactory = 1
 type Flos.ExecutionThreadPolicy enum : System.Byte
-  field Flos.ExecutionThreadPolicy SerializedAnyThread = 1
+  field Flos.ExecutionThreadPolicy CallerSerializedAnyThread = 1
   field Flos.ExecutionThreadPolicy BindOnFirstRun = 0
+type Flos.FlosCompatibility static class
+  static field literal System.String ExecutionContractId = "flos.execution.v1"
 type Flos.FixedStepAccumulator sealed class
   constructor Flos.FixedStepAccumulator(System.TimeSpan step)
   method System.Void Add(System.TimeSpan elapsed)
@@ -127,6 +129,7 @@ type Flos.RunResult<TOutput> readonly struct
   method System.Boolean TryGetFault(out Flos.RuntimeFault fault)
   property Flos.RunStatus Status { get; }
 type Flos.RunStatus enum : System.Byte
+  field Flos.RunStatus Busy = 3
   field Flos.RunStatus Completed = 1
   field Flos.RunStatus Faulted = 2
   field Flos.RunStatus Invalid = 0
@@ -187,14 +190,18 @@ type Flos.ScheduleBuilder<TInput, TOutput> sealed class
   method Flos.ScheduleNode Observe(System.String id, Flos.ScheduleStep<TInput> step)
   method Flos.ScheduleNode Simulate(System.String id, Flos.ScheduleStep<TInput> step)
   method Flos.ScheduleNode Step(System.String id, Flos.ScheduleStep<TInput> step)
+  method Flos.ScheduleBuilder<TInput, TOutput> UseFailurePolicy(Flos.ScheduleFailurePolicy policy)
 type Flos.ScheduleEdge readonly struct
   property System.Int32 AfterNodeIndex { get; }
   property System.Int32 BeforeNodeIndex { get; }
 type Flos.ScheduleHandle<TInput, TOutput> sealed class
   method Flos.RunResult<TOutput> Run(in TInput input)
+  method Flos.RunResult<TOutput> TryRun(in TInput input)
+  property Flos.RuntimeFault Fault { get; }
   property Flos.ScheduleId Id { get; }
 type Flos.ScheduleHandleExtensions static class
   static method Flos.RunResult<TOutput> Run<TOutput>(Flos.ScheduleHandle<Flos.Unit, TOutput> handle)
+  static method Flos.RunResult<TOutput> TryRun<TOutput>(Flos.ScheduleHandle<Flos.Unit, TOutput> handle)
 type Flos.ScheduleId readonly struct implements System.IEquatable<Flos.ScheduleId>
   constructor Flos.ScheduleId(System.String value)
   method System.Boolean Equals(Flos.ScheduleId other)
@@ -221,8 +228,15 @@ type Flos.ScheduleOutput<TInput, TOutput> sealed class : System.MulticastDelegat
   method TOutput EndInvoke(in TInput input, System.IAsyncResult result)
   method TOutput Invoke(in TInput input)
 type Flos.ScheduleStatus readonly struct
+  property Flos.ScheduleFailurePolicy FailurePolicy { get; }
+  property Flos.RuntimeFault Fault { get; }
   property System.Int64 LastCompletedSequence { get; }
+  property Flos.RuntimeFault LastFault { get; }
   property System.Int32 ScheduleIndex { get; }
+type Flos.ScheduleFailurePolicy enum : System.Byte
+  field Flos.ScheduleFailurePolicy StopSchedule = 0
+  field Flos.ScheduleFailurePolicy Retryable = 1
+  field Flos.ScheduleFailurePolicy StopRuntime = 2
 type Flos.ScheduleStep<TInput> sealed class : System.MulticastDelegate
   constructor Flos.ScheduleStep<TInput>(System.Object object, System.IntPtr method)
   method System.IAsyncResult BeginInvoke(in TInput input, System.AsyncCallback callback, System.Object object)

@@ -48,6 +48,9 @@ immutable results can cross into a later invocation through `BoundedInbox<T>`.
 
 Modules add ordered startup, complete rollback, reverse-order cleanup, and explicit ownership.
 `RuntimePlan`, `RuntimeDiagnostics`, and `RuntimeFault` expose structure, competitive observation,
-and the first committed execution or operation fault.
+and Schedule-local or Runtime-wide execution faults. Standard logic regions form declaration-order
+pipelines; custom DAGs and failure boundaries remain explicit.
+`FlosCompatibility.ExecutionContractId` provides a behavior-level identity for deterministic
+persisted data without coupling it to every source revision.
 
 Flos 0.1 is pre-1.0 and its public API may change in later 0.x releases.

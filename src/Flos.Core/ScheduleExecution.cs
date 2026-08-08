@@ -12,8 +12,26 @@ public enum ExecutionThreadPolicy : byte
     /// <summary>The first successful admission binds every Handle to that managed thread.</summary>
     BindOnFirstRun = 0,
 
-    /// <summary>Serialized Invocations may run on different managed threads.</summary>
-    SerializedAnyThread = 1
+    /// <summary>
+    /// Caller-serialized Invocations may run on different managed threads.
+    /// </summary>
+    CallerSerializedAnyThread = 1
+}
+
+/// <summary>Selects the failure boundary for one Schedule's project-code exceptions.</summary>
+public enum ScheduleFailurePolicy : byte
+{
+    /// <summary>Cache the first fault on this Schedule while other Schedules remain usable.</summary>
+    StopSchedule = 0,
+
+    /// <summary>
+    /// Return each fault without caching it, allowing a later Invocation to retry the same
+    /// sequence. Flos does not roll back project state between attempts.
+    /// </summary>
+    Retryable = 1,
+
+    /// <summary>Commit the first fault to the whole Runtime and close all admission.</summary>
+    StopRuntime = 2
 }
 
 /// <summary>Identifies which value, if any, is carried by a Schedule run result.</summary>
@@ -22,14 +40,17 @@ public enum RunStatus : byte
     /// <summary>The default, non-Core-produced result.</summary>
     Invalid = 0,
 
-    /// <summary>All nodes and the output factory completed and committed.</summary>
+    /// <summary>All nodes and the output factory completed successfully.</summary>
     Completed = 1,
 
-    /// <summary>The result carries the Runtime's first cached fault.</summary>
-    Faulted = 2
+    /// <summary>The result carries a Schedule or Runtime fault.</summary>
+    Faulted = 2,
+
+    /// <summary>A non-reentrant TryRun lost admission to another active Invocation.</summary>
+    Busy = 3
 }
 
-/// <summary>Contains one Schedule output and the metadata committed with it.</summary>
+/// <summary>Contains one Schedule output and its successful-run metadata.</summary>
 /// <typeparam name="TOutput">The project-defined opaque output type.</typeparam>
 public readonly struct CompletedRun<TOutput>
 {
@@ -43,17 +64,17 @@ public readonly struct CompletedRun<TOutput>
         Output = output;
     }
 
-    /// <summary>Gets the Schedule whose invocation committed this output.</summary>
+    /// <summary>Gets the Schedule whose Invocation produced this output.</summary>
     public ScheduleId ScheduleId { get; }
 
-    /// <summary>Gets the committed zero-based sequence.</summary>
+    /// <summary>Gets the successful zero-based sequence.</summary>
     public long Sequence { get; }
 
-    /// <summary>Gets the committed opaque output.</summary>
+    /// <summary>Gets the completed opaque output.</summary>
     public TOutput Output { get; }
 }
 
-/// <summary>Discriminates a completed Schedule run from the Runtime's cached fault.</summary>
+/// <summary>Discriminates a completed Schedule run, a fault, or lost non-blocking admission.</summary>
 /// <typeparam name="TOutput">The project-defined opaque output type.</typeparam>
 public readonly struct RunResult<TOutput>
 {
@@ -73,8 +94,8 @@ public readonly struct RunResult<TOutput>
     /// <summary>Gets the active result arm; default is <see cref="RunStatus.Invalid"/>.</summary>
     public RunStatus Status { get; }
 
-    /// <summary>Attempts to read the complete committed-run arm.</summary>
-    /// <param name="completed">The committed run, or default when false.</param>
+    /// <summary>Attempts to read the completed-run arm.</summary>
+    /// <param name="completed">The completed run, or default when false.</param>
     /// <returns>True only when <see cref="Status"/> is <see cref="RunStatus.Completed"/>.</returns>
     public bool TryGetCompleted(out CompletedRun<TOutput> completed)
     {
@@ -88,8 +109,8 @@ public readonly struct RunResult<TOutput>
         return false;
     }
 
-    /// <summary>Attempts to read the cached-fault arm.</summary>
-    /// <param name="fault">The cached Runtime fault, or null when false.</param>
+    /// <summary>Attempts to read the fault arm.</summary>
+    /// <param name="fault">The Schedule or Runtime fault, or null when false.</param>
     /// <returns>True only when <see cref="Status"/> is <see cref="RunStatus.Faulted"/>.</returns>
     public bool TryGetFault([MaybeNullWhen(false)] out RuntimeFault fault)
     {
@@ -117,6 +138,12 @@ public readonly struct RunResult<TOutput>
             RunStatus.Faulted,
             completed: default,
             fault);
+
+    internal static RunResult<TOutput> FromBusy() =>
+        new RunResult<TOutput>(
+            RunStatus.Busy,
+            completed: default,
+            fault: null);
 }
 
 /// <summary>Executes one frozen typed Schedule synchronously when called by its Host.</summary>
@@ -136,7 +163,7 @@ public sealed class ScheduleHandle<TInput, TOutput>
         Plan = plan;
     }
 
-    /// <summary>Executes the precompiled node array once and returns its committed result.</summary>
+    /// <summary>Executes the precompiled node array once and returns its control-plane result.</summary>
     /// <param name="input">The opaque project input passed unchanged to every node.</param>
     /// <returns>A Core-produced Completed or Faulted result; never Invalid.</returns>
     /// <exception cref="ObjectDisposedException">The Runtime is Disposed.</exception>
@@ -145,10 +172,27 @@ public sealed class ScheduleHandle<TInput, TOutput>
     /// violated, the sequence is exhausted, or the call is reentrant.
     /// </exception>
     public RunResult<TOutput> Run(in TInput input) =>
-        _runtime.RunSchedule(this, in input);
+        _runtime.RunSchedule(this, in input, returnBusy: false);
+
+    /// <summary>
+    /// Executes once when admission is free, or returns <see cref="RunStatus.Busy"/> when
+    /// another thread is currently executing a Schedule in this Runtime.
+    /// </summary>
+    /// <remarks>
+    /// Reentrant calls still throw because they indicate a cyclic project callback. This method
+    /// does not wait, queue, or make project objects thread-safe.
+    /// </remarks>
+    /// <returns>A Completed, Faulted, or Busy result; never Invalid.</returns>
+    public RunResult<TOutput> TryRun(in TInput input) =>
+        _runtime.RunSchedule(this, in input, returnBusy: true);
 
     /// <summary>Gets the stable ID of this bound Schedule.</summary>
     public ScheduleId Id => Plan.Id;
+
+    /// <summary>
+    /// Gets the cached terminal Schedule fault, or null for a usable or retryable Schedule.
+    /// </summary>
+    public RuntimeFault? Fault => _runtime.GetScheduleFault(Compiled);
 
     internal CompiledSchedule Compiled { get; }
 
@@ -170,6 +214,19 @@ public static class ScheduleHandleExtensions
 
         return handle.Run(Unit.Value);
     }
+
+    /// <summary>Attempts one Unit-input Invocation without waiting for concurrent admission.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="handle"/> is null.</exception>
+    public static RunResult<TOutput> TryRun<TOutput>(
+        this ScheduleHandle<Unit, TOutput> handle)
+    {
+        if (handle is null)
+        {
+            throw new ArgumentNullException(nameof(handle));
+        }
+
+        return handle.TryRun(Unit.Value);
+    }
 }
 
 public sealed partial class GameRuntime
@@ -185,7 +242,8 @@ public sealed partial class GameRuntime
 
     internal RunResult<TOutput> RunSchedule<TInput, TOutput>(
         ScheduleHandle<TInput, TOutput> handle,
-        in TInput input)
+        in TInput input,
+        bool returnBusy)
     {
         CompiledSchedule compiled = handle.Compiled;
         long candidateSequence;
@@ -211,8 +269,18 @@ public sealed partial class GameRuntime
                     "A Schedule can execute only while its Runtime is Running.");
             }
 
+            if (compiled.Fault is not null)
+            {
+                return RunResult<TOutput>.FromFault(compiled.Fault);
+            }
+
             if (_invocationActive)
             {
+                if (_activeInvocationThreadId != callerThreadId && returnBusy)
+                {
+                    return RunResult<TOutput>.FromBusy();
+                }
+
                 throw new InvalidOperationException(
                     "Schedule Invocations cannot run concurrently or reentrantly.");
             }
@@ -470,7 +538,7 @@ public sealed partial class GameRuntime
         lock (_lifecycleGate)
         {
             // Once admitted, an Invocation finishes even if Stop or a background fault wins
-            // during project execution. Its successful output commits first.
+            // during project execution. Its successful completion is recorded first.
             compiled.LastCompletedSequence = candidateSequence;
             PublishDiagnosticsChangeUnderLock();
             if (_pendingRuntimeFault is not null)
@@ -492,6 +560,14 @@ public sealed partial class GameRuntime
         return RunResult<TOutput>.FromCompleted(scheduleId, candidateSequence, output);
     }
 
+    internal RuntimeFault? GetScheduleFault(CompiledSchedule compiled)
+    {
+        lock (_lifecycleGate)
+        {
+            return compiled.Fault;
+        }
+    }
+
     private RunResult<TOutput> CompleteFaultedInvocation<TOutput>(
         CompiledSchedule compiled,
         SchedulePlan plan,
@@ -501,11 +577,14 @@ public sealed partial class GameRuntime
         Exception error)
     {
         RuntimeFault fault;
+        TaskCompletionSource<object?>? waiter = null;
+        bool publishRuntimeFault = false;
         lock (_lifecycleGate)
         {
             if (_pendingRuntimeFault is not null)
             {
                 fault = CommitPendingRuntimeFaultUnderLock();
+                publishRuntimeFault = true;
             }
             else
             {
@@ -521,19 +600,42 @@ public sealed partial class GameRuntime
                         compiled.LastCompletedSequence,
                         candidateSequence,
                         error);
-                _runtimeFault = fault;
-                _scheduleAdmissionOpen = false;
-                _operationAdmissionOpen = false;
-                if (_lifecycleState == RuntimeState.Running)
+
+                compiled.LastFault = fault;
+                switch (compiled.FailurePolicy)
                 {
-                    _lifecycleState = RuntimeState.Faulted;
+                    case ScheduleFailurePolicy.StopSchedule:
+                        compiled.Fault = fault;
+                        waiter = ReleaseActiveInvocationUnderLock();
+                        break;
+                    case ScheduleFailurePolicy.Retryable:
+                        waiter = ReleaseActiveInvocationUnderLock();
+                        break;
+                    case ScheduleFailurePolicy.StopRuntime:
+                        _runtimeFault = fault;
+                        _scheduleAdmissionOpen = false;
+                        _operationAdmissionOpen = false;
+                        if (_lifecycleState == RuntimeState.Running)
+                        {
+                            _lifecycleState = RuntimeState.Faulted;
+                        }
+
+                        publishRuntimeFault = true;
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            "The compiled Schedule has an unknown failure policy.");
                 }
 
                 PublishDiagnosticsChangeUnderLock();
             }
         }
 
-        TaskCompletionSource<object?>? waiter = PublishFaultAndReleaseInvocation(fault);
+        if (publishRuntimeFault)
+        {
+            waiter = PublishFaultAndReleaseInvocation(fault);
+        }
+
         waiter?.TrySetResult(null);
         return RunResult<TOutput>.FromFault(fault);
     }

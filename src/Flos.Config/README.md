@@ -34,13 +34,14 @@ GameConfig current = slot.CurrentValue;
 capture source order before the await:
 
 ```csharp
-ConfigProposalToken<GameConfig> proposal = slot.BeginProposal();
+ConfigProposal<GameConfig> proposal = slot.BeginProposal();
 GameConfig candidate = await DecodeAsync(sourceEvent);
-ConfigStageResult result = slot.Stage(proposal, candidate);
+ConfigStageResult result = proposal.Stage(candidate);
 ```
 
 This prevents an older source event whose decoding finishes late from replacing a newer valid
-candidate. A successful staging result has `ConfigStageStatus.Staged`; invalid candidates are
+candidate. Complete a proposal without a candidate by calling `Discard()`. A successful staging
+result has `ConfigStageStatus.Staged`; invalid candidates are
 Rejected and older valid candidates can be Superseded.
 
 `Stage` runs the application validator on its caller, freezes the issue report, and preallocates

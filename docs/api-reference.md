@@ -69,16 +69,22 @@ resources are registered through the corresponding `ModuleStartContext` methods.
 | `ScheduleHandle<TInput,TOutput>` | Execute one compiled Schedule synchronously |
 | `ScheduleHandleExtensions` | Invoke a Unit-input Schedule without spelling a Unit argument |
 | `ScheduleStep<TInput>`, `ScheduleOutput<TInput,TOutput>` | Define synchronous steps and input-aware completion through a read-only `in` input parameter |
-| `RunResult<TOutput>`, `RunStatus` | Discriminate a completed run from the cached Runtime fault |
-| `CompletedRun<TOutput>` | Carry one committed output with its Schedule ID and sequence |
+| `RunResult<TOutput>`, `RunStatus` | Discriminate completed, faulted, and busy outcomes |
+| `CompletedRun<TOutput>` | Carry one completed output with its Schedule ID and sequence |
 | `Unit` | Represent absent Schedule input or business output |
-| `RuntimeFault` | Preserve the first committed execution or managed-operation fault |
+| `RuntimeFault` | Preserve a Schedule execution or managed-operation fault |
 | `RuntimeFaultKind` | Identify the source category of a Runtime fault |
-| `ExecutionThreadPolicy` | Select bound-thread or sequential-any-thread admission |
+| `ExecutionThreadPolicy` | Select bound-thread or caller-serialized cross-thread admission |
+| `ScheduleFailurePolicy` | Keep faults local, allow explicit retry, or stop the Runtime |
+| `FlosCompatibility` | Publish the behavior-level execution identity used by persisted saves and replays |
 
-Core returns only `Completed` and `Faulted`. `TryGetCompleted` is the successful path and yields one
-`CompletedRun<TOutput>` containing `Output`, `ScheduleId`, and `Sequence`. The default result has
+`Run` returns `Completed` or `Faulted`; `TryRun` may also return `Busy` without executing project
+code. `TryGetCompleted` yields `Output`, `ScheduleId`, and `Sequence`. The default result has
 `RunStatus.Invalid`.
+
+`FlosCompatibility.ExecutionContractId` changes only when Flos execution semantics can change a
+deterministic outcome. Package versions and Git revisions remain useful provenance, but are not
+persistence compatibility keys.
 
 ## Cross-thread handoff and time
 
@@ -107,7 +113,7 @@ diagnostics package.
 | Type | Responsibility |
 |---|---|
 | `ConfigSlot<T>` | Validate the initial root, stage candidates, and publish the latest valid pending value |
-| `ConfigProposalToken<T>` | Preserve source arrival order across asynchronous candidate decoding |
+| `ConfigProposal<T>` | Preserve source arrival order across asynchronous candidate decoding |
 | `ConfigSnapshot<T>` | Carry an immutable published revision and root reference |
 | `ConfigChange<T>` | Carry previous and current snapshots plus the winning proposal sequence |
 | `ConfigStageResult` | Report staged, superseded, or rejected validation and staging |

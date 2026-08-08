@@ -489,7 +489,8 @@ internal static class BuilderCompiler
         compiled = new CompiledSchedule(
             definition.RegistrationOrdinal,
             steps,
-            definition.OutputFactory);
+            definition.OutputFactory,
+            definition.FailurePolicy);
     }
 
     private static string[] MapModulePath(BuilderRoot root, int[] ordinalPath)

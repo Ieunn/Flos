@@ -63,18 +63,23 @@ ID 结构属于机器契约。
 | `ScheduleHandle<TInput,TOutput>` | 同步执行一个已编译调度 |
 | `ScheduleHandleExtensions` | 调用 Unit 输入调度时省略显式 Unit 实参 |
 | `ScheduleStep<TInput>`、`ScheduleOutput<TInput,TOutput>` | 通过只读 `in` 输入定义同步步骤和输出 |
-| `RunResult<TOutput>`、`RunStatus` | 判别已完成提交与缓存的运行时故障 |
-| `CompletedRun<TOutput>` | 将一次成功提交的调度 ID、序号和输出放在同一结果分支中 |
+| `RunResult<TOutput>`、`RunStatus` | 判别完成、故障与忙碌结果 |
+| `CompletedRun<TOutput>` | 将一次完成的调度 ID、序号和输出放在同一结果分支中 |
 | `Unit` | 表示调度没有输入或业务输出 |
-| `RuntimeFault` | 保留首个执行故障或由运行时管理的异步操作故障 |
+| `RuntimeFault` | 保留调度执行故障或由运行时管理的异步操作故障 |
 | `RuntimeFaultKind` | 标识运行时故障的来源类别 |
-| `ExecutionThreadPolicy` | 选择绑定线程或可跨线程顺序执行策略 |
+| `ExecutionThreadPolicy` | 选择绑定线程或由调用方串行化的跨线程策略 |
+| `ScheduleFailurePolicy` | 选择调度局部停止、显式重试或停止整个运行时 |
+| `FlosCompatibility` | 发布供存档与回放使用的行为级执行身份 |
 
-Core 只返回 `Completed` 与 `Faulted`。成功路径使用 `TryGetCompleted` 取得
+`Run` 返回 `Completed` 或 `Faulted`；`TryRun` 还可能在不执行项目代码时返回 `Busy`。成功路径使用 `TryGetCompleted` 取得
 `CompletedRun<TOutput>`，再读取 `ScheduleId`、`Sequence` 与 `Output`；故障路径使用
 `TryGetFault`。结果结构的默认值为 `RunStatus.Invalid`。`CompleteWith` 可以接收读取本次输入的
 `ScheduleOutput<TInput,TOutput>`，也可以接收输入无关的 `Func<TOutput>`。执行策略值为默认的
-`BindOnFirstRun` 与允许跨托管线程顺序调用的 `SerializedAnyThread`。
+`BindOnFirstRun` 与允许跨托管线程顺序调用的 `CallerSerializedAnyThread`。
+
+只有当 Flos 的执行语义可能改变确定性结果时，`FlosCompatibility.ExecutionContractId` 才会变化。
+软件包版本与 Git 修订仍可用于追踪来源，但不应作为持久化兼容键。
 
 ## 跨线程交接与时间
 
@@ -104,7 +109,7 @@ Core 只返回 `Completed` 与 `Faulted`。成功路径使用 `TryGetCompleted` 
 | 类型 | 职责 |
 |---|---|
 | `ConfigSlot<T>` | 验证初始根对象、暂存候选值并发布最新有效值 |
-| `ConfigProposalToken<T>` | 保留来源事件到达时的提案顺序，供异步解码完成后暂存 |
+| `ConfigProposal<T>` | 保留来源事件到达时的提案顺序，供异步解码完成后暂存 |
 | `ConfigSnapshot<T>` | 携带不可变的已发布修订版本与根对象引用 |
 | `ConfigChange<T>` | 携带前后快照与胜出候选序号 |
 | `ConfigStageResult` | 报告候选值已暂存、已被取代或验证失败 |
@@ -113,7 +118,7 @@ Core 只返回 `Completed` 与 `Faulted`。成功路径使用 `TryGetCompleted` 
 | `ConfigValidationException` | 报告无效的初始配置根对象 |
 
 同步候选值可直接调用 `Stage(candidate)`。存在异步解码时，应在来源事件到达时调用
-`BeginProposal()`，完成解码后再调用 `Stage(token, candidate)`，使 latest-valid-wins 依据来源顺序
+`BeginProposal()`，完成解码后再调用 `proposal.Stage(candidate)`，使 latest-valid-wins 依据来源顺序
 而不是完成顺序判定。配置泛型根 `T` 必须是由应用程序保持深度不可变的引用类型。
 `ConfigValidationIssue.Root` 与 `At` 分别创建根级和指定项目路径的问题。
 

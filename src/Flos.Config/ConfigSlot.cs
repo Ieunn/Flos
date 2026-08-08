@@ -75,23 +75,23 @@ namespace Flos.Config
         public T CurrentValue => Volatile.Read(ref _current).Value;
 
         /// <summary>
-        /// Allocates a token that captures the source ordering of a configuration proposal.
+        /// Allocates a single-use proposal that captures source ordering.
         /// </summary>
-        /// <returns>A token owned by this slot.</returns>
+        /// <returns>A proposal owned by this slot.</returns>
         /// <exception cref="OverflowException">
         /// The last proposal sequence is already at its maximum.
         /// </exception>
         /// <remarks>
         /// Call this method when the source event arrives, before asynchronously decoding or
-        /// loading its candidate. Allocating a token does not validate or change pending state.
+        /// loading its candidate. Allocation does not validate or change pending state.
         /// </remarks>
-        public ConfigProposalToken<T> BeginProposal()
+        public ConfigProposal<T> BeginProposal()
         {
-            return new ConfigProposalToken<T>(this, AllocateProposalSequence());
+            return new ConfigProposal<T>(this, AllocateProposalSequence());
         }
 
         /// <summary>
-        /// Allocates a proposal token, validates a candidate on the caller thread, and
+        /// Allocates a proposal, validates a candidate on the caller thread, and
         /// atomically attempts to make a valid candidate the latest pending proposal.
         /// </summary>
         /// <param name="candidate">The non-null candidate configuration root.</param>
@@ -116,45 +116,16 @@ namespace Flos.Config
                 throw new ArgumentNullException(nameof(candidate));
             }
 
-            return Stage(BeginProposal(), candidate);
+            return BeginProposal().Stage(candidate);
         }
 
-        /// <summary>
-        /// Validates a candidate on the caller thread and atomically attempts to make it the
-        /// latest pending proposal according to the token's source sequence.
-        /// </summary>
-        /// <param name="proposal">A proposal token created by this slot.</param>
-        /// <param name="candidate">The non-null candidate configuration root.</param>
-        /// <returns>A frozen staged, superseded, or rejected result.</returns>
-        /// <exception cref="ArgumentException">
-        /// <paramref name="proposal"/> is default or was created by another slot.
-        /// </exception>
-        /// <exception cref="ArgumentNullException">
-        /// <paramref name="candidate"/> is <see langword="null"/>.
-        /// </exception>
-        /// <exception cref="InvalidOperationException">
-        /// The validator returns a null report or a report containing a null issue.
-        /// </exception>
-        /// <remarks>
-        /// Validator exceptions propagate unchanged. They do not change Current or pending
-        /// state. A valid candidate is superseded when a higher valid source sequence has
-        /// already been staged, even if that newer candidate finished decoding first.
-        /// </remarks>
-        public ConfigStageResult Stage(ConfigProposalToken<T> proposal, T candidate)
+        internal ConfigStageResult StageProposal(long sequence, T candidate)
         {
-            if (!ReferenceEquals(proposal.Slot, this))
-            {
-                throw new ArgumentException(
-                    "The proposal token was not created by this configuration slot.",
-                    nameof(proposal));
-            }
-
             if (candidate is null)
             {
                 throw new ArgumentNullException(nameof(candidate));
             }
 
-            long sequence = proposal.ProposalSequence;
             IReadOnlyList<ConfigValidationIssue> issues = ValidateAndFreeze(candidate);
             if (issues.Count != 0)
             {

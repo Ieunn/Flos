@@ -107,13 +107,15 @@ if (result.TryGetCompleted(out CompletedRun<FrameOutput> completed))
 }
 else if (result.TryGetFault(out RuntimeFault? fault))
 {
-    CloseInput();
-    PublishFault(fault);
+    ApplyScheduleFailurePolicy(fault);
 }
 ```
 
 只有已完成输出可以进入表现层、网络同步或响应。默认执行策略还会由首次成功调用确定线程亲和关系，
 因此首次调用应来自计划负责执行的线程。
+
+`ApplyScheduleFailurePolicy` 由项目定义：已停止调度通常只关闭自己的入口，可重试调度可以重建草稿
+后再次调用，运行时级故障才关闭全部入口。`WhenFaulted` 只观察最后一种情况和受管异步操作故障。
 
 调度节点是同步 `ScheduleStep<TInput>` 实现。宿主协程和帧感知 Awaitable 可以与 Flos 并行使用，
 `ModuleOperations` 则承载由运行时持有的任务；两条路径都将不可变结果交给后续调用。节点可以用

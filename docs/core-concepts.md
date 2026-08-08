@@ -31,6 +31,11 @@ A Module dependency does not create a Schedule edge. A Schedule edge does not im
 ownership. A game-state transition normally changes data and rule selection without rebuilding the
 static composition.
 
+`Ingest`, `Simulate`, and `Observe` form a standard pipeline: declarations in each region are
+connected in declaration order, and the three regions are ordered as a whole. Projects that need
+branching use `Step`, `Anchor`, `Before`, and `After`; registration order remains only the stable
+tie-breaker for unconstrained custom-DAG nodes.
+
 ## Build is the static boundary
 
 Builders collect declarations while the application is assembling its object graph. `Build()` is
@@ -49,6 +54,10 @@ After `Build()` returns the `GameRuntime`, `Bind(scheduleSpec)` converts an exac
 declaration token into its typed execution handle. Small and large applications use the same
 workflow. Scaling a composition only adds Modules, Schedule specs, and handles; it does not replace
 the lifecycle or invocation model.
+
+When persisted data depends on deterministic execution behavior, record
+`FlosCompatibility.ExecutionContractId`. Package versions and source revisions identify the build,
+but do not by themselves imply a change in execution semantics.
 
 Build invokes no project callbacks. When a borrowed `INodeProbe` is configured, an accepted
 `StartAsync` calls `OnAttached` with the completed `RuntimePlan` while the Runtime is Starting,
@@ -72,20 +81,20 @@ Flos does not supply a dependency-injection container, service locator, global R
 event bus, entity model, serializer, renderer, or networking stack. A project may select separate
 libraries for those concerns.
 
-## Completion is an explicit commit point
+## Completion is an explicit control-plane boundary
 
 One Schedule invocation has a typed input and one completion factory. `CompleteWith` accepts either
 an input-independent `Func<TOutput>` or a `ScheduleOutput<TInput,TOutput>` that receives the same
 input by read-only reference. The factory runs only after all compiled steps complete. A
-`CompletedRun<T>` obtained through `RunResult<T>.TryGetCompleted` is the commit point visible to the
-host. If execution faults, Flos returns the cached `RuntimeFault` and no completed value is created
-for that invocation.
+`CompletedRun<T>` obtained through `RunResult<T>.TryGetCompleted` is the successful boundary visible
+to the host. If execution faults, Flos returns a `RuntimeFault` and no completed value is created for
+that invocation.
 
 Flos treats an output as an opaque project value. It does not copy, freeze, pool, or extend the
 value's lifetime. If an output references storage that a later invocation reuses, the host must
 consume or copy it before the next call.
 
-The commit point controls the outcome and Schedule sequence. Project memory, a configuration
+The completion boundary controls the outcome and Schedule sequence. Project memory, a configuration
 publication, and effects already sent to native systems keep their own semantics when a later node
 or completion factory fails.
 
