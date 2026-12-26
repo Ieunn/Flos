@@ -1,0 +1,14 @@
+{
+  "name": "@ieunn/flos",
+  "version": "0.1.0",
+  "description": "A lightweight game development harness for developers and coding agents",
+  "repository": "github:Ieunn/Flos",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.4" },
+  "bin": { "flos": "./flos.mjs" },
+  "types": "./flos.d.ts",
+  "files": ["flos.mjs", "flos.d.ts", "plugins", ".pi/extensions/flos.ts", "docs", "README.zh-CN.md"],
+  "pi": { "extensions": ["./.pi/extensions/flos.ts"] }
+}
