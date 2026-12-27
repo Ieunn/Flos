@@ -5,9 +5,12 @@
 Flos is a lightweight harness for game development. It brings a project's existing commands
 and scripts into a workflow that developers and coding agents can share.
 
-A project defines actions and their dependencies in `flos.project.mjs`. Each action runs a
-command or a function. When you launch the game or create a build, Flos runs the actions
-that prepare the required data and assets in dependency order.
+Describe the files each action reads and produces in `flos.project.mjs`. Flos uses those
+paths to work out what to run before you launch the game, which assets it can reuse and
+which builds a change will affect.
+
+The same workflow runs from the terminal, [Pi](docs/README.md#coding-agents) and the
+[OhMyGame workbench](docs/README.md#ohmygame). It lives alongside your game.
 
 ## Quick start
 
@@ -23,15 +26,15 @@ Choose a name for your first action. At the second prompt, enter a command you a
 in this directory. Flos writes the action to `flos.project.mjs` and prints the command to
 run it.
 
-Run `npx flos` to list the actions available in the project. You can add more actions and
-define their dependencies in the same file. Commit it alongside your game so that everyone
-working on the project can use the same workflow.
+Run `npx flos` to list the project's actions. Open `flos.project.mjs` and add the files
+your command reads to `inputs` and the files it creates to `outputs`. Run `npx flos --plan`
+to see what would run next and why.
 
 ## Documentation
 
-The [Flos Guidebook](docs/README.md) covers project files, action execution and integration
-with coding agents. The [plugin reference](plugins/README.md) describes how to connect
-authoring tools and game engines to a project.
+The [Flos Guidebook](docs/README.md) covers dependencies, action groups and workbench
+integration. The [plugin reference](plugins/README.md) describes how to use Luban, Blender,
+Godot and Unreal Engine in your project.
 
 ## License
 

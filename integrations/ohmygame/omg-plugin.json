@@ -1,0 +1,26 @@
+{
+  "name": "flos",
+  "displayName": "Flos",
+  "icon": "flos.svg",
+  "version": "0.2.0",
+  "minAppVersion": "0.0.0-beta.6.3",
+  "description": {
+    "en": "Trace asset dependencies, run project actions and preview their results.",
+    "zh-CN": "追踪资源依赖，执行项目动作并查看制作结果。"
+  },
+  "homepage": "https://github.com/Ieunn/Flos",
+  "categories": ["integration", "workflow"],
+  "programs": {
+    "node": {
+      "about": {
+        "en": "Node.js 24.4 or newer runs the project's installed copy of Flos and its JavaScript configuration.",
+        "zh-CN": "使用 Node.js 24.4 或更高版本执行项目安装的 Flos 和 JavaScript 配置。"
+      },
+      "find": ["node"]
+    }
+  },
+  "entries": "./entries.mjs",
+  "pages": [
+    { "id": "workflow", "place": "project", "area": "center", "title": "Flos", "file": "panel.html" }
+  ]
+}

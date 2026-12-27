@@ -1,0 +1,56 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; color: var(--color-text); font: 13px/1.45 var(--font-sans) }
+button, input { font: inherit; color: inherit; padding: 6px 10px; background: var(--color-fill); border: 1px solid transparent; border-radius: 7px; cursor: pointer }
+button:hover { background: var(--color-hover) }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--color-accent) }
+button:disabled { opacity: .6; cursor: wait }
+.primary { background: var(--color-ink); color: var(--color-on-ink); font-weight: 600; min-width: 84px }
+.primary:hover { background: var(--color-ink); opacity: .85 }
+header, .bar, .row { display: flex; align-items: center; gap: 9px }
+header { min-height: 48px; border-bottom: 1px solid var(--color-border); padding: 7px 14px }
+header img { width: 23px; height: 23px }
+header b { font-size: 15px; letter-spacing: -.3px }
+#status, p, small { color: var(--color-text-secondary) }
+#status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }
+#welcome { margin: auto; text-align: center; max-width: 340px; padding: 20px }
+#welcome strong { font: 600 16px var(--font-mono) }
+#welcome p { margin: 10px 0 18px }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(180px, 26%, 300px) minmax(0, 1fr) }
+aside, article { overflow: auto; min-width: 0 }
+aside { border-right: 1px solid var(--color-border); padding: 12px 9px; background: var(--color-stage) }
+input { width: 100%; cursor: text; margin-bottom: 9px }
+#scope { color: var(--color-link); font-size: 12px; width: 100%; overflow-wrap: anywhere }
+nav button { background: transparent; width: 100%; text-align: left; padding: 9px 8px; margin: 1px 0; overflow-wrap: anywhere }
+nav button[aria-current=true] { background: var(--color-selected) }
+nav button small { display: block; margin: 2px 0 0 16px; font-size: 11px }
+code { font: 12px/1.5 var(--font-mono); overflow-wrap: anywhere }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 9px; background: var(--color-warning) }
+.current, .built { background: var(--color-success) }
+.always { background: var(--hue-code) }
+article { padding: 19px clamp(14px, 3.5vw, 36px) 30px }
+.bar h1 { flex: 1; margin: 0; font-size: 19px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere }
+.bar button { flex-shrink: 0 }
+p { margin: 6px 0 12px; overflow-wrap: anywhere }
+h2 { margin: 20px 0 6px; font-size: 12px; font-weight: 600; color: var(--color-text-secondary) }
+.deps { display: flex; gap: 6px; flex-wrap: wrap }
+.deps button { color: var(--hue-code); font: 12px var(--font-mono); overflow-wrap: anywhere }
+.row { border-bottom: 1px solid var(--color-hairline); padding: 5px 0; flex-wrap: wrap; font-size: 12px }
+.row code { flex: 1; min-width: 106px }
+.row button { background: transparent; color: var(--color-text-secondary); padding: 3px 5px }
+.row button:hover { color: var(--color-text); background: var(--color-fill) }
+figure { margin: 14px 0; border-radius: 10px; overflow: hidden; background: var(--color-stage); border: 1px solid var(--color-border) }
+figure .row { padding: 6px 10px; border: none; background: var(--color-surface) }
+img, video, audio { display: block; width: 100%; max-height: 46vh; object-fit: contain }
+pre { margin: 0; padding: 14px; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 var(--font-mono) }
+[role=alert] { margin: 0; padding: 12px; max-height: 35vh; overflow: auto; background: var(--color-stage); color: var(--color-danger); white-space: pre-wrap; overflow-wrap: anywhere }
+@media (max-width: 560px) {
+  main { display: flex; flex-direction: column }
+  aside { border: none; flex: none; padding: 7px 10px; border-bottom: 1px solid var(--color-border) }
+  nav { display: flex; overflow: auto; gap: 4px }
+  nav button { white-space: nowrap; width: auto }
+  nav button small { display: none }
+  article { padding: 14px }
+  .bar h1 { font-size: 16px }
+  .bar { flex-wrap: wrap }
+}

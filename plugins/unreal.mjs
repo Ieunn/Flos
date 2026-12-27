@@ -5,6 +5,7 @@ export function unrealImport({ project, needs, file, folder, report }) {
   const script = fileURLToPath(new URL('./unreal_import.py', import.meta.url))
   return {
     title: 'Import an Unreal Engine asset',
+    always: true,
     guide: new URL('./README.md#unreal-engine', import.meta.url),
     needs,
     inputs: [project, file, script],

@@ -22,17 +22,25 @@ Flos 将声明的文件复制到项目中。
 
 [`local.mjs`](local.mjs) 导出的 `localAsset(source, output)` 用于将已有资源复制到项目中。
 [`blender.mjs`](blender.mjs) 导出的 `blender` 函数通过 Blender 运行 `script` 指定的
-Python 脚本。脚本从参数分隔符 `--` 之后依次读取 `recipe` 和 `output` 路径。
-`BLENDER` 指定可执行文件。
+Python 脚本。脚本从参数分隔符 `--` 之后依次读取 `recipe` 和 `output` 路径，以及 `args`
+提供的额外参数。将贴图等源文件列入 `inputs`，Flos 就能跟踪它们的变化。`BLENDER`
+指定可执行文件。
 
 ## Godot
 
 [`godot.mjs`](godot.mjs) 导出 `godot` 函数。`project` 指向包含 `project.godot` 的目录。
 `needs` 声明准备资源所需的动作，`inputs` 列出工程源文件。
 
-将返回的导入动作命名为 `import`。`play` 和 `preview(output, ...args)` 都会先执行导入。
-预览动作运行主场景并将画面保存为 PNG。`pack(preset, output)` 按指定的导出预设
-生成资源包。`GODOT` 指定可执行文件。
+将返回的导入动作命名为 `import`。`play`、`preview` 和 `movie` 共用这一步。
+`play` 和 `preview(output, ...args)` 默认运行主场景，也可以将 `scene` 设为 `res://`
+路径来指定试玩和 PNG 截图使用的场景。
+
+`movie({ scene, output, fps, frames })` 按指定帧率和帧数录制场景。文件扩展名应选用
+[Godot 影片写入器](https://docs.godotengine.org/en/stable/tutorials/animation/creating_movies.html)支持的格式。
+
+`pack(preset, output)` 生成资源包。`release(preset, output, files)` 按指定预设导出游戏。
+导出时生成的其他文件可以列入可选的 `files` 数组。`GODOT` 指定编辑器路径。
+某个目标需要使用另一套编辑器时，可以单独传入 `executable`。
 
 ## Unreal Engine
 

@@ -3,7 +3,9 @@ extends SceneTree
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var path := args[args.find("--capture") + 1]
-	var error := change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	var scene: String = args[args.find("--scene") + 1] if args.has("--scene") else \
+			ProjectSettings.get_setting("application/run/main_scene")
+	var error := change_scene_to_file(scene)
 	if error != OK:
 		quit(error)
 		return

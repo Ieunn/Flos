@@ -25,7 +25,8 @@ under `.tools/Luban` and `.tools/Luban.Agent`.
 [`local.mjs`](local.mjs) exports `localAsset(source, output)` to copy an asset into the
 project. [`blender.mjs`](blender.mjs) exports `blender` to run a Python `script` in
 Blender. The script receives the `recipe` and `output` paths after the argument separator
-`--`. Set `BLENDER` to select the executable.
+`--`, followed by any additional `args`. List textures and other source files in `inputs`
+to track changes to them. Set `BLENDER` to select the executable.
 
 ## Godot
 
@@ -33,10 +34,17 @@ Blender. The script receives the `recipe` and `output` paths after the argument 
 `project.godot`. Use `needs` for actions that prepare resources and `inputs` for the
 project's source files.
 
-Register the returned import action as `import`. Both `play` and `preview(output, ...args)`
-use this action. The preview runs the main scene and captures it to a PNG.
-`pack(preset, output)` exports a resource pack using the named export preset. Set `GODOT` to select
-the executable.
+Register the returned import action as `import`. The `play`, `preview` and `movie` actions
+share that step. Set `scene` to a `res://` path to launch a particular scene for play
+and PNG capture with `preview(output, ...args)`. Both default to the project's main scene.
+
+Use `movie({ scene, output, fps, frames })` to record a scene for a fixed number of
+frames. Choose a file extension supported by [Godot's movie writer](https://docs.godotengine.org/en/stable/tutorials/animation/creating_movies.html).
+
+`pack(preset, output)` creates a resource pack. `release(preset, output, files)` exports
+the game using the named preset. List any additional files produced by the export in
+the optional `files` array. Set `GODOT` to select the editor or pass `executable` when
+a particular target needs a different build.
 
 ## Unreal Engine
 
