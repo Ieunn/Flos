@@ -2,15 +2,16 @@
 
 [简体中文](README.zh-CN.md) · [Guidebook](docs/README.md)
 
-Flos is a lightweight harness for game development. It brings a project's existing commands
-and scripts into a workflow that developers and coding agents can share.
+Flos is a local game development workbench. Bring your build commands and production
+tools into one project, then use the same workflow from Flos Studio, a terminal or a
+coding agent.
 
-Describe the files each action reads and produces in `flos.project.mjs`. Flos uses those
-paths to work out what to run before you launch the game, which assets it can reuse and
-which builds a change will affect.
+[Flos Studio](docs/studio.md) opens on your game. Edit production settings, preview the
+result and play the latest web build. Choose open-source frameworks for your project
+and keep the selected revisions alongside the source.
 
-The same workflow runs from the terminal, [Pi](docs/README.md#coding-agents) and the
-[OhMyGame workbench](docs/README.md#ohmygame). It lives alongside your game.
+Describe actions in `flos.project.mjs` and Flos will infer their dependencies from the
+files they read and write. Studio can also [use an existing build system](docs/studio.md#build-drivers).
 
 ## Quick start
 
@@ -22,19 +23,23 @@ npm install --save-dev github:Ieunn/Flos
 npx flos init
 ```
 
-Choose a name for your first action. At the second prompt, enter a command you already use
-in this directory. Flos writes the action to `flos.project.mjs` and prints the command to
-run it.
+Name the first action and enter a command you already use in this directory. Flos saves
+the action in `flos.project.mjs`. Start the workbench from the same directory.
 
-Run `npx flos` to list the project's actions. Open `flos.project.mjs` and add the files
-your command reads to `inputs` and the files it creates to `outputs`. Run `npx flos --plan`
-to see what would run next and why.
+```sh
+npx flos studio
+```
+
+Open **Workflow** to run the action. In `flos.project.mjs`, add the files it reads to
+`inputs` and the files it creates to `outputs`. Refresh Studio to see the build plan.
+Use **Connect settings** to edit a JSON input and **Project settings** to choose the
+actions and previews on the overview.
 
 ## Documentation
 
-The [Flos Guidebook](docs/README.md) covers dependencies, action groups and workbench
-integration. The [plugin reference](plugins/README.md) describes how to use Luban, Blender,
-Godot and Unreal Engine in your project.
+The [Flos Guidebook](docs/README.md) covers dependencies, action groups, [coding agents](docs/README.md#coding-agents)
+and [OhMyGame](docs/README.md#ohmygame). The [plugin reference](plugins/README.md) describes
+how to use Luban, Blender, Godot and Unreal Engine in your project.
 
 ## License
 

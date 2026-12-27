@@ -23,6 +23,10 @@ async function init() {
 }
 
 async function main() {
+  if (process.argv[2] === 'studio') {
+    const { start } = await import('./studio/server.mjs')
+    return start(process.argv.slice(3))
+  }
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     plan: { type: 'boolean' },
     affected: { type: 'string' },
@@ -31,7 +35,7 @@ async function main() {
     force: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } })
-  if (values.help) return console.log('flos init\nflos [action ...] [--plan] [--affected file] [--force] [--json] [--report file]')
+  if (values.help) return console.log('flos init\nflos studio [--no-open] [--port number]\nflos [action ...] [--plan] [--affected file] [--force] [--json] [--report file]')
   if (!existsSync(manifest)) {
     if (positionals[0] === 'init') return init()
     throw Error('Run npx flos init in your project directory.')

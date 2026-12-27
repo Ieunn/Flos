@@ -1,7 +1,7 @@
 {
   "name": "@ieunn/flos",
-  "version": "0.2.0",
-  "description": "A lightweight game development harness for developers and coding agents",
+  "version": "0.3.0",
+  "description": "A local game development workbench for developers and coding agents",
   "repository": "github:Ieunn/Flos",
   "license": "MIT",
   "private": true,
@@ -10,6 +10,6 @@
   "bin": { "flos": "./flos.mjs" },
   "main": "./workflow.mjs",
   "types": "./flos.d.ts",
-  "files": ["flos.mjs", "workflow.mjs", "flos.d.ts", "plugins", "integrations", ".pi/extensions/flos.ts", "docs", "README.zh-CN.md"],
+  "files": ["flos.mjs", "workflow.mjs", "flos.d.ts", "studio", "plugins", "integrations", ".pi/extensions/flos.ts", "docs", "README.zh-CN.md"],
   "pi": { "extensions": ["./.pi/extensions/flos.ts"] }
 }

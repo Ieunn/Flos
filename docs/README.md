@@ -1,6 +1,6 @@
 # Flos Guidebook
 
-[简体中文](README.zh-CN.md) · [Repository overview](../README.md) · [Plugin reference](../plugins/README.md)
+[简体中文](README.zh-CN.md) · [Repository overview](../README.md) · [Flos Studio](studio.md) · [Plugin reference](../plugins/README.md)
 
 ## Project files
 

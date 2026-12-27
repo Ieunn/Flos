@@ -1,6 +1,6 @@
 # Flos 开发指南
 
-[English](README.md) · [仓库首页](../README.zh-CN.md) · [插件参考](../plugins/README.zh-CN.md)
+[English](README.md) · [仓库首页](../README.zh-CN.md) · [Flos Studio](studio.zh-CN.md) · [插件参考](../plugins/README.zh-CN.md)
 
 ## 项目配置
 
